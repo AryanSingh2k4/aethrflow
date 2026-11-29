@@ -1,0 +1,171 @@
+# Clean / no-op cases: the engine may normalise whitespace and apply sentence
+# punctuation, but must not otherwise alter correct text.
+- name: chat already clean
+  profile: chat
+  input: "sounds good thanks"
+  expect: "Sounds good thanks."
+
+- name: email clean sentence
+  profile: email
+  input: "thanks for the update"
+  expect: "Thanks for the update."
+
+- name: prose clean sentence
+  profile: prose
+  input: "the report is ready"
+  expect: "The report is ready."
+
+- name: code preserves casing and symbols
+  profile: code
+  input: "const x = 1"
+  expect: "const x = 1"
+
+- name: terminal command untouched
+  profile: terminal
+  input: "git status"
+  expect: "git status"
+
+- name: search stays raw
+  profile: search
+  input: "weather in london"
+  expect: "weather in london"
+
+- name: generic noon passes through
+  profile: generic
+  input: "the meeting is at noon"
+  expect: "The meeting is at noon."
+
+- name: chat question without punctuation
+  profile: chat
+  input: "can you send the file"
+  expect: "Can you send the file."
+
+- name: prose two words
+  profile: prose
+  input: "hello world"
+  expect: "Hello world."
+
+- name: code identifier casing preserved
+  profile: code
+  input: "let FooBar = baz"
+  expect: "let FooBar = baz"
+
+- name: terminal flags untouched
+  profile: terminal
+  input: "ls -la"
+  expect: "ls -la"
+
+- name: search no capitalisation
+  profile: search
+  input: "aethr flow"
+  expect: "aethr flow"
+
+- name: generic capitalises i
+  profile: generic
+  input: "i am ready"
+  expect: "I am ready."
+
+- name: chat single number word stays spoken
+  profile: chat
+  input: "I will be there at five"
+  expect: "I will be there at five."
+
+- name: code rust signature
+  profile: code
+  input: "fn main() {}"
+  expect: "fn main() {}"
+
+- name: terminal parent directory
+  profile: terminal
+  input: "cd .."
+  expect: "cd .."
+
+- name: email polite sentence
+  profile: email
+  input: "please find the report attached"
+  expect: "Please find the report attached."
+
+- name: prose short sentence
+  profile: prose
+  input: "this is a test"
+  expect: "This is a test."
+
+- name: chat praise
+  profile: chat
+  input: "great job"
+  expect: "Great job."
+
+- name: generic pangram start
+  profile: generic
+  input: "the quick brown fox"
+  expect: "The quick brown fox."
+
+- name: code return statement
+  profile: code
+  input: "return true"
+  expect: "return true"
+
+- name: terminal echo
+  profile: terminal
+  input: "echo hello"
+  expect: "echo hello"
+
+- name: search spoken email stays raw
+  profile: search
+  input: "john at gmail dot com"
+  expect: "john at gmail dot com"
+
+- name: chat apostrophe
+  profile: chat
+  input: "I'm fine"
+  expect: "I'm fine."
+
+- name: prose future tense
+  profile: prose
+  input: "we will ship on time"
+  expect: "We will ship on time."
+
+- name: email friday
+  profile: email
+  input: "the deadline is friday"
+  expect: "The deadline is friday."
+
+- name: generic thanks
+  profile: generic
+  input: "thanks for your help"
+  expect: "Thanks for your help."
+
+- name: code path
+  profile: code
+  input: "use std::io"
+  expect: "use std::io"
+
+- name: terminal npm
+  profile: terminal
+  input: "npm run dev"
+  expect: "npm run dev"
+
+- name: search lowercase command
+  profile: search
+  input: "open settings"
+  expect: "open settings"
+
+- name: chat tomorrow
+  profile: chat
+  input: "see you tomorrow"
+  expect: "See you tomorrow."
+
+- name: prose agreement
+  profile: prose
+  input: "i agree with that"
+  expect: "I agree with that."
+
+- name: chat existing question mark
+  profile: chat
+  input: "really?"
+  expect: "Really?"
+
+- name: email existing terminal punctuation
+  profile: email
+  input: "done!"
+  expect: "Done!"

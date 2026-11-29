@@ -1,0 +1,10 @@
+[package]
+name = "aethr-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Microphone capture, resampling and voice-activity detection for Aethr Flow."
+
+[dependencies]
+cpal = "0.15"
+thiserror = { workspace = true }

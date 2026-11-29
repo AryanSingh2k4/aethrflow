@@ -1,0 +1,383 @@
+/* ============================================================
+   Components — flat ink on paper (DESIGN.md §5)
+   ============================================================ */
+
+/* ---------- Button: ink fill, one per screen ---------- */
+.btn {
+  --btn-h: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: var(--btn-h);
+  padding: 0 20px;
+  border-radius: var(--r-sm);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  transition: background var(--t-fast) var(--ease-out),
+    color var(--t-fast) var(--ease-out),
+    border-color var(--t-fast) var(--ease-out),
+    opacity var(--t-fast) linear;
+}
+.btn:active { opacity: 0.86; }
+.btn[disabled] { opacity: 0.4; pointer-events: none; }
+.btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+.btn--sm { --btn-h: 34px; padding: 0 14px; font-size: 14px; }
+.btn--lg { --btn-h: 46px; padding: 0 24px; font-size: 16px; }
+
+.btn--primary {
+  background: var(--accent);
+  color: #fff;
+}
+.btn--primary:hover { background: #9d3242; }
+
+.btn--solid {
+  background: var(--text-strong);
+  color: var(--chrome);
+}
+.btn--solid:hover { background: #fff; }
+
+.btn--secondary {
+  background: transparent;
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+.btn--secondary:hover { background: var(--ink-750); }
+
+.btn--ghost { color: var(--soft-ink); padding: 0 10px; }
+.btn--ghost:hover { background: var(--ink-750); color: var(--ink); }
+
+.btn--danger { color: var(--oxblood); padding: 0 10px; }
+.btn--danger:hover { background: var(--accent-soft); }
+
+.btn--block { width: 100%; }
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-sm);
+  color: var(--text-tertiary);
+  transition: background var(--t-fast), color var(--t-fast);
+}
+.icon-btn:hover { background: var(--ink-750); color: var(--ink); }
+.icon-btn svg { width: 16px; height: 16px; }
+
+/* ---------- Switch: 46 × 28, oxblood when on ---------- */
+.switch {
+  position: relative;
+  width: 46px;
+  height: 28px;
+  border-radius: var(--r-pill);
+  background: var(--ink-600);
+  border: 1px solid var(--line);
+  transition: background var(--t-fast) var(--ease-out);
+  flex-shrink: 0;
+}
+.switch[data-on="true"] {
+  background: var(--oxblood);
+  border-color: transparent;
+}
+.switch__thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+.switch[data-disabled="true"] { opacity: 0.4; pointer-events: none; }
+
+/* ---------- Keycap ---------- */
+.kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--surface-4);
+  border: 1px solid var(--line);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  line-height: 1;
+}
+.kbd--light {
+  background: rgba(244, 237, 221, 0.12);
+  border-color: rgba(244, 237, 221, 0.2);
+  color: var(--on-bar);
+}
+
+/* ---------- Sticker: the one playful device ---------- */
+.sticker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px;
+  border: 2px solid #231c14;
+  border-radius: 12px;
+  box-shadow: 3px 3px 0 #231c14;
+  background: #f2efe8;
+  color: #231c14;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  transform: rotate(-1.5deg);
+  white-space: nowrap;
+}
+.sticker--listen { background: var(--tomato); }
+.sticker--cleaned { background: var(--oxblood); color: var(--on-bar); }
+.sticker--blocked { background: var(--apricot); }
+.sticker--tilt-right { transform: rotate(1.5deg); }
+.sticker--flat { transform: none; }
+
+/* ---------- Chip (inline metadata, flat and quiet) ---------- */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--r-md);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--text-secondary);
+}
+.chip__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+.chip--filler { color: #8a5a12; border-color: rgba(154, 106, 31, 0.3); }
+.chip--correction { color: var(--oxblood); border-color: rgba(107, 31, 42, 0.3); }
+.chip--repetition { color: #8a2b3a; border-color: rgba(138, 43, 58, 0.3); }
+.chip--number { color: #4a5a26; border-color: rgba(74, 90, 38, 0.3); }
+.chip--dictionary { color: #4a5a26; border-color: rgba(74, 90, 38, 0.3); }
+.chip--command { color: var(--oxblood); border-color: rgba(107, 31, 42, 0.3); }
+.chip--punctuation { color: var(--text-secondary); }
+
+/* ---------- Card ---------- */
+.card {
+  background: var(--ink-800);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+.card--pad { padding: var(--sp-6); }
+.card--flat { background: transparent; }
+.card--hover {
+  transition: background var(--t-fast) var(--ease-out),
+    border-color var(--t-fast) var(--ease-out);
+}
+.card--hover:hover {
+  background: var(--ink-750);
+  border-color: var(--line-strong);
+}
+
+/* ---------- Field ---------- */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.field__label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.field__hint {
+  font-size: 13px;
+  color: var(--text-tertiary);
+  line-height: 1.5;
+}
+.input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+  color: var(--text-primary);
+  font-size: 15px;
+  transition: border-color var(--t-fast), background var(--t-fast);
+  user-select: text;
+}
+.input::placeholder { color: var(--text-faint); }
+.input:hover { border-color: var(--line-strong); }
+.input:focus {
+  border-color: var(--accent);
+  background: var(--surface-4);
+}
+.textarea {
+  min-height: 96px;
+  padding: 11px 13px;
+  resize: none;
+  line-height: 1.55;
+  height: auto;
+}
+
+/* ---------- Setting row: a line of text, 22px of air ---------- */
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-6);
+  padding: 22px 0;
+}
+.setting-row + .setting-row { border-top: 1px solid var(--line); }
+.setting-row__text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.setting-row__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.setting-row__desc {
+  font-size: 14px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  max-width: 52ch;
+}
+
+/* ---------- Segmented ---------- */
+.seg {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.seg__item {
+  position: relative;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: color var(--t-fast);
+  white-space: nowrap;
+}
+.seg__item:hover { color: var(--ink); }
+.seg__item[data-active="true"] { color: var(--text-strong); }
+.seg__pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  background: var(--surface-4);
+  z-index: 0;
+}
+.seg__label { position: relative; z-index: 1; }
+
+/* ---------- Toast ---------- */
+.toasts {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 100;
+  pointer-events: none;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  border-radius: var(--r-md);
+  background: var(--surface-4);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-md);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+  pointer-events: auto;
+}
+.toast svg { width: 16px; height: 16px; color: var(--oxblood); }
+
+/* ---------- Empty state ---------- */
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 64px 24px;
+}
+.empty__icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--r-md);
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--text-tertiary);
+  margin-bottom: 8px;
+}
+.empty__title {
+  font-family: var(--font-display);
+  font-size: 22px;
+  color: var(--text-strong);
+}
+.empty__body {
+  font-size: 15px;
+  color: var(--text-secondary);
+  max-width: 42ch;
+  line-height: 1.55;
+}
+
+/* ---------- Badge (kept for older markup; flat) ---------- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--r-md);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--text-secondary);
+}
+.badge--live { color: var(--tomato); border-color: rgba(233, 68, 42, 0.35); }
+.badge--ok { color: var(--oxblood); border-color: rgba(107, 31, 42, 0.3); }
+.badge--brand { color: var(--oxblood); border-color: rgba(107, 31, 42, 0.3); }
+
+/* ---------- Stat ---------- */
+.stat { display: flex; flex-direction: column; gap: 2px; }
+.stat__value {
+  font-family: var(--font-sans);
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+.stat__label {
+  font-size: 13px;
+  color: var(--text-secondary);
+}

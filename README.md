@@ -1,0 +1,118 @@
+# Aethr Flow
+
+Offline dictation for Windows. Hold a key, speak, and cleaned-up text appears
+where your cursor is. No account, no upload, no subscription during beta.
+
+**Status: 0.1.1-beta.** Record → recognise → clean → inject works end to end,
+the hotkey can be re-bound without a restart, and installers build. Whisper is
+one click away in Settings → Models; until it is installed the Windows engine
+keeps the app usable with zero downloads.
+
+---
+
+## Run it
+
+```bash
+npm install
+npm run dev          # UI only, in a browser — fastest loop
+npm run app          # full Tauri app
+npm run build        # type-check + production bundle
+cargo test --workspace
+```
+
+Preview a window in the browser:
+
+| URL | Window |
+|---|---|
+| `http://localhost:1420/?w=overlay` | the voice bar (click it) |
+| `http://localhost:1420/?w=onboarding` | first-run flow |
+| `http://localhost:1420` | settings |
+
+---
+
+## How a sentence travels
+
+```
+hotkey ──▶ cpal capture ──▶ energy VAD trim ──▶ recogniser
+       ──▶ rules engine (<1 ms) ──▶ password guard ──▶ SendInput / paste
+       ──▶ history.json
+```
+
+| Stage | Crate / file | State |
+|---|---|---|
+| **Capture** — device enumeration, N-channel downmix, resample to 16 kHz, 60 s cap | `crates/aethr-audio` | done, 19 tests |
+| **VAD** — adaptive noise floor, 10/6 dB hysteresis, silence trim with padding | `crates/aethr-audio` | done (energy-based; Silero in 0.2.0) |
+| **Recognition** — three engines behind one trait | `crates/aethr-asr` | done, 21 tests |
+| ↳ **default once installed:** Whisper via `whisper-cli.exe` | `crates/aethr-asr` + `crates/aethr-models` | one click in Settings → Models |
+| ↳ fallback: Windows Speech Recognition | `src-tauri/src/pipeline.rs` | works with zero downloads, rough accuracy |
+| ↳ any other `whisper-cli`-style binary | `crates/aethr-asr` `SidecarAsr` | configurable |
+| ↳ later: Parakeet TDT 0.6B v2 in-process | sherpa-onnx | not yet |
+| **Cleanup** — fillers, stutters, retractions, numbers, spoken punctuation, code conventions, dictionary | `crates/aethr-rules` | done, 130 eval cases |
+| **Diff guard** — rejects any LLM rewrite that invents, reorders or deletes unretracted words | `crates/aethr-diffguard` | done, 28 tests |
+| **Tier 1 cleanup** — optional local LLM sidecar, always gated by the diff guard | `crates/aethr-clean` | done, 23 tests · off by default |
+| **Licence** — Ed25519 signed files, no activation server, no phone-home | `crates/aethr-licence` | done, 42 tests · unenforced in beta |
+| **Hotkeys** — toggle hotkey re-binds live; Right Ctrl push-to-talk via low-level hook | `src-tauri/src/hotkeys.rs` | done |
+| **Injection** — unicode `SendInput`, chunked for long text; clipboard-paste fallback with restore; UIA password-field guard | `src-tauri/src/platform` | done |
+| **Model downloads** — resumable, SHA-256 verified, one-time | `crates/aethr-models` | done, 18 tests |
+| **Runtime** — session machine, profile resolution, history, retention | `crates/aethr-core` | done, 53 tests |
+
+**Which recogniser am I using?** Settings → Models. If Whisper is installed it
+is used; otherwise Aethr falls back to the Windows engine, warns you in that
+pane, and offers the one-click install.
+
+---
+
+## Layout
+
+```
+src/                     React UI (Tauri webview)
+  components/ui/         button, switch, chip, keycap, toast…
+  components/brand/      wordmark + mark
+  windows/overlay/       the voice bar
+  windows/settings/      rail + 10 panes
+  windows/onboarding/    first run
+  lib/                   typed bridge to Rust, mock data, formatting
+crates/aethr-rules/      deterministic text cleanup
+crates/aethr-core/       sessions, profiles, history, settings
+crates/aethr-audio/      capture, resampling, VAD
+crates/aethr-asr/        recognition adapters + WAV I/O
+crates/aethr-models/     resumable verified downloads
+crates/aethr-diffguard/  LLM output safety net
+crates/aethr-clean/      optional Tier 1 cleanup sidecar
+crates/aethr-licence/    offline signed licences
+src-tauri/               windows, tray, hotkeys, injection, pipeline
+docs/                    enterprise deployment notes
+```
+
+---
+
+## Design
+
+Paper and ink, edited like a page rather than a dashboard. EB Garamond for titles
+and every transcript; Hanken Grotesk for anything you press. One deep oxblood for
+depth and selection, apricot for words the engine changed, tomato only when the
+microphone is live. Flat colour — no gradients, glass or glow. The full language
+is in `DESIGN.md`; the interactive reference is `docs/design-notes.html`.
+
+## Privacy
+
+Nothing leaves the machine. The only code that can open a socket is
+`crates/aethr-models`, and it runs only when you press Download. History,
+settings, vocabulary and snippets live in `%APPDATA%\Aethr Flow\`.
+
+## Known limits (0.1.1)
+
+- Energy VAD, not Silero — a long continuous tone can be mistaken for room noise.
+- Clipboard-paste mode restores text only; images/files on the clipboard are lost.
+- UIA password detection is best-effort with a 120 ms budget; it fails open.
+- Parakeet is not wired yet; Whisper (installed in-app) is the recommended
+  engine and the Windows engine is only a zero-download fallback.
+- Tier 1 cleanup needs a sidecar binary in `clean.json`; no model ships with it.
+- Licences are generated and verified but nothing enforces them in beta.
+
+**251 tests** across the workspace, **130** of them eval cases against the rules
+engine.
+
+---
+
+Aethr Flow is an independent product. Not affiliated with Wispr Flow or Microsoft.

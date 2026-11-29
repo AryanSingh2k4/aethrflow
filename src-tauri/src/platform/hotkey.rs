@@ -1,0 +1,157 @@
+//! Push-to-talk global hook and the shared hotkey event channel.
+//!
+//! The *toggle* hotkey is owned by [`crate::hotkeys::HotkeyController`], which
+//! keeps a `RegisterHotKey` registration alive and can change it at runtime.
+//! This module keeps what that controller cannot do: a low-level keyboard hook,
+//! because modifier keys and key-up events are invisible to `RegisterHotKey`.
+//!
+//! The watched key is configurable at runtime ([`configure_ptt`]) and can be
+//! disabled entirely, so only the active trigger mode listens. Hooks are
+//! flagged by some endpoint-security products; the setting is documented
+//! in-app for that reason (PLAN D5).
+
+use std::sync::mpsc::Sender;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HotkeyEvent {
+    Toggle,
+    PushDown,
+    PushUp,
+    RegistrationFailed(String),
+}
+
+pub fn spawn_push_to_talk_listener(tx: Sender<HotkeyEvent>) {
+    #[cfg(target_os = "windows")]
+    imp::spawn_ptt(tx);
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = tx;
+    }
+}
+
+/// Choose the push-to-talk key and whether the hook should react at all.
+pub fn configure_ptt(vk: u32, enabled: bool) {
+    #[cfg(target_os = "windows")]
+    imp::configure(vk, enabled);
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (vk, enabled);
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod imp {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::sync::Arc;
+
+    use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, GetMessageW, KBDLLHOOKSTRUCT, MSG, SetWindowsHookExW, UnhookWindowsHookEx,
+        HC_ACTION, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    };
+
+    struct HookCtx {
+        tx: Sender<HotkeyEvent>,
+        holding: AtomicBool,
+    }
+
+    /// One hook exists per process, and the hook procedure is a bare `extern fn`
+    /// with no user-data pointer on Windows, so it reaches state through these.
+    static mut HOOK_CTX: Option<Arc<HookCtx>> = None;
+    static PTT_VK: AtomicU32 = AtomicU32::new(0xA3); // Right Ctrl
+    static PTT_ENABLED: AtomicBool = AtomicBool::new(false);
+
+    pub(super) fn configure(vk: u32, enabled: bool) {
+        PTT_VK.store(vk, Ordering::SeqCst);
+        PTT_ENABLED.store(enabled, Ordering::SeqCst);
+    }
+
+    pub fn spawn_ptt(tx: Sender<HotkeyEvent>) {
+        let report = tx.clone();
+        let ctx = Arc::new(HookCtx {
+            tx,
+            holding: AtomicBool::new(false),
+        });
+
+        std::thread::spawn(move || unsafe {
+            HOOK_CTX = Some(ctx);
+
+            let hook = match SetWindowsHookExW(
+                WH_KEYBOARD_LL,
+                Some(hook_proc),
+                HINSTANCE(std::ptr::null_mut()),
+                0,
+            ) {
+                Ok(h) => {
+                    h
+                }
+                Err(_) => {
+                    // Silence here would look exactly like "push-to-talk does
+                    // nothing": say why instead of failing quietly.
+                    let _ = report.send(HotkeyEvent::RegistrationFailed(
+                        "push-to-talk is blocked — Windows or security software refused the keyboard hook"
+                            .into(),
+                    ));
+                    return;
+                }
+            };
+
+            let mut msg = MSG::default();
+            loop {
+                let r = GetMessageW(&mut msg, HWND(std::ptr::null_mut()), 0, 0);
+                if r.0 <= 0 {
+                    break;
+                }
+            }
+
+            let _ = UnhookWindowsHookEx(hook);
+        });
+    }
+
+    unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if code != HC_ACTION as i32 || !PTT_ENABLED.load(Ordering::SeqCst) {
+            return CallNextHookEx(None, code, wparam, lparam);
+        }
+
+        let Some(ctx) = (*(&raw const HOOK_CTX)).as_ref() else {
+            return CallNextHookEx(None, code, wparam, lparam);
+        };
+
+        let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+
+        // Never react to our own SendInput (typing the transcript would
+        // otherwise look like the user holding the key again). Only events we
+        // tagged are ignored; other tools' synthetic input still works.
+        if kb.dwExtraInfo == crate::platform::inject::INJECT_TAG {
+            return CallNextHookEx(None, code, wparam, lparam);
+        }
+
+        if kb.vkCode == PTT_VK.load(Ordering::SeqCst) {
+            let msg = wparam.0 as u32;
+            // Alt and F10 arrive as WM_SYSKEY*, everything else as WM_KEY*.
+            // Handling only WM_KEYDOWN is why a push-to-talk bound to Alt
+            // could never start a recording.
+            let down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+            let up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
+
+            // Ignore auto-repeat: only edge transitions matter, and a missed
+            // key-up must not wedge the app in "recording".
+            if down && !ctx.holding.swap(true, Ordering::SeqCst) {
+                let _ = ctx.tx.send(HotkeyEvent::PushDown);
+            } else if up && ctx.holding.swap(false, Ordering::SeqCst) {
+                let _ = ctx.tx.send(HotkeyEvent::PushUp);
+            }
+
+            // Caps Lock is a trigger here, not a modifier. Swallow it so the
+            // caps state never flips while Aethr owns the key.
+            if kb.vkCode == 0x14 {
+                return LRESULT(1);
+            }
+        }
+
+        CallNextHookEx(None, code, wparam, lparam)
+    }
+}

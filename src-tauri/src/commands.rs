@@ -1,0 +1,634 @@
+//! Tauri commands — the only bridge between the UI and the machine.
+
+use std::sync::MutexGuard;
+
+use aethr_core::profiles::{Profile, ProfileId};
+use aethr_core::settings::Settings;
+use serde_json::Value;
+use tauri::{Emitter, Manager, State};
+
+use crate::state::{AppState, MicDevice, Shared, Snippet, Term};
+
+fn lock<'a>(state: &'a State<'_, Shared>) -> Result<MutexGuard<'a, AppState>, String> {
+    state.lock().map_err(|_| "state poisoned".to_string())
+}
+
+/// Deep-merge `patch` into `base` so the UI can send partial objects.
+fn merge(base: &mut Value, patch: Value) {
+    match (base, patch) {
+        (Value::Object(b), Value::Object(p)) => {
+            for (k, v) in p {
+                merge(b.entry(k).or_insert(Value::Null), v);
+            }
+        }
+        (b, p) => *b = p,
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Settings                                                            */
+/* ------------------------------------------------------------------ */
+
+#[tauri::command]
+pub fn get_settings(state: State<'_, Shared>) -> Result<Settings, String> {
+    Ok(lock(&state)?.settings.clone())
+}
+
+#[tauri::command]
+pub fn save_settings(
+    app: tauri::AppHandle,
+    state: State<'_, Shared>,
+    patch: Value,
+) -> Result<Settings, String> {
+    // Build the candidate first, then validate it, then persist. Nothing
+    // invalid ever reaches disk or the hotkey layer.
+    let next = {
+        let s = lock(&state)?;
+        let mut value = serde_json::to_value(&s.settings).map_err(|e| e.to_string())?;
+        merge(&mut value, patch);
+        serde_json::from_value::<Settings>(value).map_err(|e| e.to_string())?
+    };
+
+    next.validate().map_err(|e| e.to_string())?;
+
+    {
+        let mut s = lock(&state)?;
+        s.settings = next.clone();
+        s.save_settings();
+    }
+
+    // Applied outside the lock: rebinding waits for the hotkey thread to confirm.
+    crate::apply_hotkeys(&app);
+    // Every window that shows a key hint needs to re-read it.
+    let _ = app.emit("aethr://settings-changed", ());
+
+    Ok(next)
+}
+
+/* ------------------------------------------------------------------ */
+/* Profiles                                                            */
+/* ------------------------------------------------------------------ */
+
+#[tauri::command]
+pub fn get_profiles(state: State<'_, Shared>) -> Result<Vec<Profile>, String> {
+    Ok(lock(&state)?.profiles.clone())
+}
+
+#[tauri::command]
+pub fn update_profile(
+    state: State<'_, Shared>,
+    id: String,
+    patch: Value,
+) -> Result<Vec<Profile>, String> {
+    let pid: ProfileId = serde_json::from_value(Value::String(id)).map_err(|e| e.to_string())?;
+    let mut s = lock(&state)?;
+    if let Some(p) = s.profiles.iter_mut().find(|p| p.id == pid) {
+        let mut value = serde_json::to_value(&*p).map_err(|e| e.to_string())?;
+        merge(&mut value, patch);
+        *p = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    }
+    s.save_profiles();
+    Ok(s.profiles.clone())
+}
+
+/* ------------------------------------------------------------------ */
+/* History                                                             */
+/* ------------------------------------------------------------------ */
+
+#[tauri::command]
+pub fn list_dictations(
+    state: State<'_, Shared>,
+) -> Result<Vec<aethr_core::history::Dictation>, String> {
+    Ok(lock(&state)?.dictations.clone())
+}
+
+#[tauri::command]
+pub fn delete_dictation(state: State<'_, Shared>, id: String) -> Result<(), String> {
+    let mut s = lock(&state)?;
+    s.dictations.retain(|d| d.id != id);
+    s.save_history();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn pin_dictation(state: State<'_, Shared>, id: String, pinned: bool) -> Result<(), String> {
+    let mut s = lock(&state)?;
+    if let Some(d) = s.dictations.iter_mut().find(|d| d.id == id) {
+        d.pinned = pinned;
+    }
+    s.save_history();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn clear_history(state: State<'_, Shared>) -> Result<(), String> {
+    let mut s = lock(&state)?;
+    s.dictations.clear();
+    s.save_history();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn export_history(state: State<'_, Shared>) -> Result<String, String> {
+    let s = lock(&state)?;
+    serde_json::to_string_pretty(&s.dictations).map_err(|e| e.to_string())
+}
+
+/* ------------------------------------------------------------------ */
+/* Vocabulary                                                          */
+/* ------------------------------------------------------------------ */
+
+#[tauri::command]
+pub fn list_terms(state: State<'_, Shared>) -> Result<Vec<Term>, String> {
+    Ok(lock(&state)?.terms.clone())
+}
+
+#[tauri::command]
+pub fn add_term(
+    app: tauri::AppHandle,
+    state: State<'_, Shared>,
+    term: String,
+    sounds_like: Option<Vec<String>>,
+) -> Result<Vec<Term>, String> {
+    let terms = {
+        let mut s = lock(&state)?;
+        let term = term.trim().to_string();
+        if term.is_empty() {
+            return Ok(s.terms.clone());
+        }
+        let next = Term {
+            id: format!("t-{}", now_id()),
+            term,
+            sounds_like: sounds_like.unwrap_or_default(),
+            uses: 0,
+            learned: false,
+        };
+        s.terms.insert(0, next);
+        s.save_terms();
+        s.terms.clone()
+    };
+    // The recogniser carries the vocabulary as a prompt; rebuild it.
+    reload_engine(&app);
+    Ok(terms)
+}
+
+#[tauri::command]
+pub fn remove_term(
+    app: tauri::AppHandle,
+    state: State<'_, Shared>,
+    id: String,
+) -> Result<Vec<Term>, String> {
+    let terms = {
+        let mut s = lock(&state)?;
+        s.terms.retain(|t| t.id != id);
+        s.save_terms();
+        s.terms.clone()
+    };
+    reload_engine(&app);
+    Ok(terms)
+}
+
+/* ------------------------------------------------------------------ */
+/* Snippets                                                            */
+/* ------------------------------------------------------------------ */
+
+#[tauri::command]
+pub fn list_snippets(state: State<'_, Shared>) -> Result<Vec<Snippet>, String> {
+    Ok(lock(&state)?.snippets.clone())
+}
+
+#[tauri::command]
+pub fn add_snippet(
+    state: State<'_, Shared>,
+    trigger: String,
+    expansion: String,
+) -> Result<Vec<Snippet>, String> {
+    let mut s = lock(&state)?;
+    let trigger = trigger.trim().to_string();
+    if trigger.is_empty() || expansion.trim().is_empty() {
+        return Ok(s.snippets.clone());
+    }
+    s.snippets.insert(
+        0,
+        Snippet {
+            id: format!("s-{}", now_id()),
+            trigger,
+            expansion,
+            uses: 0,
+        },
+    );
+    s.save_snippets();
+    Ok(s.snippets.clone())
+}
+
+#[tauri::command]
+pub fn remove_snippet(state: State<'_, Shared>, id: String) -> Result<Vec<Snippet>, String> {
+    let mut s = lock(&state)?;
+    s.snippets.retain(|x| x.id != id);
+    s.save_snippets();
+    Ok(s.snippets.clone())
+}
+
+/* ------------------------------------------------------------------ */
+/* Stats & devices                                                     */
+/* ------------------------------------------------------------------ */
+
+#[tauri::command]
+pub fn get_stats(state: State<'_, Shared>) -> Result<crate::state::Stats, String> {
+    let s = lock(&state)?;
+    Ok(crate::state::compute_stats(&s.dictations, now_ms()))
+}
+
+/// Record ~1.2 s and report the level. This is the honest answer to
+/// "is the microphone actually working?" — the app otherwise only discovers it
+/// when a dictation comes back empty.
+#[tauri::command]
+pub async fn test_mic(mic_id: Option<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<Value, String> {
+        let mut capture = match mic_id.as_deref() {
+            Some(id) if !id.is_empty() => aethr_audio::Capture::with_device(id),
+            _ => aethr_audio::Capture::new(),
+        }
+        .map_err(|e| e.to_string())?;
+
+        capture.start().map_err(|e| e.to_string())?;
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+        let rec = capture.stop().map_err(|e| e.to_string())?;
+
+        let peak = rec.samples.iter().fold(0f32, |m, x| m.max(x.abs()));
+        let dbfs = if peak > 0.0 {
+            20.0 * peak.log10()
+        } else {
+            -120.0
+        };
+        let device = if rec.device_rate > 0 {
+            format!("{} Hz", rec.device_rate)
+        } else {
+            "unknown".into()
+        };
+
+        Ok(serde_json::json!({
+            "peak": peak,
+            "dbfs": dbfs,
+            "durationMs": rec.duration_ms,
+            "samples": rec.samples.len(),
+            "device": device,
+            // Below -55 dBFS is silence, not a quiet room.
+            "silent": peak < 0.0018,
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn list_mics() -> Result<Vec<MicDevice>, String> {
+    let mut out: Vec<MicDevice> = aethr_audio::list_devices()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|device| MicDevice {
+            id: device.id,
+            name: device.name,
+            is_default: device.is_default,
+        })
+        .collect();
+
+    if out.is_empty() {
+        out.push(MicDevice {
+            id: String::new(),
+            name: "System default microphone".into(),
+            is_default: true,
+        });
+    }
+    Ok(out)
+}
+
+/* ------------------------------------------------------------------ */
+/* Context                                                             */
+/* ------------------------------------------------------------------ */
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForegroundContext {
+    pub exe: Option<String>,
+    pub profile: aethr_core::profiles::ProfileId,
+    pub elevated: bool,
+}
+
+/// Which app is in front, which profile it maps to, and whether Windows will
+/// drop our input. The overlay uses this to explain itself instead of failing
+/// silently (PLAN §5 guardrails, D5).
+#[tauri::command]
+pub fn get_context(state: State<'_, Shared>) -> ForegroundContext {
+    let exe = crate::platform::context::foreground_exe();
+    let profile = match exe.as_deref() {
+        Some(path) => state
+            .lock()
+            .map(|s| s.resolve_profile(path))
+            .unwrap_or(aethr_core::profiles::ProfileId::Generic),
+        None => aethr_core::profiles::ProfileId::Generic,
+    };
+    ForegroundContext {
+        exe,
+        profile,
+        elevated: crate::platform::context::foreground_is_elevated(),
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Dictation                                                           */
+/* ------------------------------------------------------------------ */
+
+#[tauri::command]
+pub fn start_dictation(app: tauri::AppHandle) -> bool {
+    crate::pipeline::start(&app);
+    true
+}
+
+#[tauri::command]
+pub fn stop_dictation(app: tauri::AppHandle) -> bool {
+    crate::pipeline::stop(&app);
+    true
+}
+
+#[tauri::command]
+pub fn is_recording(app: tauri::AppHandle) -> bool {
+    use tauri::Manager;
+    let rec = app.state::<crate::pipeline::Recorder>();
+    let shared = rec.shared();
+    let guard = shared.lock();
+    guard.map(|g| g.is_recording()).unwrap_or(false)
+}
+
+/* ------------------------------------------------------------------ */
+/* Models                                                              */
+/* ------------------------------------------------------------------ */
+
+#[tauri::command]
+pub fn model_status() -> Vec<aethr_models::ModelStatus> {
+    aethr_models::status(&models_dir())
+}
+
+#[tauri::command]
+pub fn model_runtime(app: tauri::AppHandle) -> Value {
+    use tauri::Manager;
+
+    // The UI asks for this as soon as a window mounts, which can be before the
+    // recorder is registered. Never panic on that race; report "starting".
+    let Some(rec) = app.try_state::<crate::pipeline::Recorder>() else {
+        return serde_json::json!({
+            "engine": "starting",
+            "ready": false,
+            "whisper": false,
+            "message": "Aethr is still starting."
+        });
+    };
+
+    let shared = rec.shared();
+    let guard = match shared.lock() {
+        Ok(g) => g,
+        Err(_) => {
+            return serde_json::json!({
+                "engine": "unknown", "ready": false,
+                "message": "The recorder could not start."
+            })
+        }
+    };
+    let engine = guard.engine_name().to_string();
+    let ready = guard.engine_ready();
+    let message = if ready {
+        "Windows Speech Recognition is ready. Nothing is downloaded, nothing is sent."
+            .to_string()
+    } else {
+        "No recognizer is available on this account. Download a model in Models, or install a Windows speech language pack."
+            .to_string()
+    };
+    serde_json::json!({
+        "engine": engine,
+        "ready": ready,
+        "whisper": crate::pipeline::whisper_installed(),
+        "message": message
+    })
+}
+
+#[tauri::command]
+pub async fn download_models(app: tauri::AppHandle) -> Result<(), String> {
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let dir = models_dir();
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let dl = aethr_models::HttpDownloader;
+
+        for spec in aethr_models::manifest().into_iter().filter(|s| s.required) {
+            install_one(&handle, &dl, &spec, &dir)?;
+        }
+
+        // Activate what we just installed, without asking the user to restart.
+        reload_engine(&handle);
+        let _ = handle.emit("aethr://models-ready", ());
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Download one model on demand — the Models pane's per-row action.
+#[tauri::command]
+pub async fn download_model(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let dir = models_dir();
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let dl = aethr_models::HttpDownloader;
+
+        let spec = aethr_models::manifest()
+            .into_iter()
+            .find(|s| s.id == id)
+            .ok_or_else(|| format!("unknown model {id}"))?;
+
+        install_one(&handle, &dl, &spec, &dir)?;
+        reload_engine(&handle);
+        let _ = handle.emit("aethr://models-ready", ());
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn install_one(
+    handle: &tauri::AppHandle,
+    dl: &aethr_models::HttpDownloader,
+    spec: &aethr_models::ModelSpec,
+    dir: &std::path::Path,
+) -> Result<(), String> {
+    let id = spec.id;
+    let progress = &mut |p: aethr_models::Progress| {
+        let _ = handle.emit(
+            "aethr://model-progress",
+            serde_json::json!({
+                "id": id,
+                "downloaded": p.downloaded,
+                "total": p.total,
+            }),
+        );
+    };
+
+    if spec.filename.ends_with(".zip") {
+        aethr_models::install_zip(spec, dir, dl, progress).map_err(|e| format!("{id}: {e}"))?;
+    } else {
+        aethr_models::install(spec, dir, dl, progress).map_err(|e| format!("{id}: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Rebuild the recogniser from whatever is on disk now.
+fn reload_engine(handle: &tauri::AppHandle) {
+    if let Some(rec) = handle.try_state::<crate::pipeline::Recorder>() {
+        rec.replace_engine(crate::pipeline::build_engine_for(handle));
+    }
+}
+
+#[tauri::command]
+pub fn open_models_folder(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir = models_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    app.opener()
+        .open_path(dir.to_string_lossy(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+fn models_dir() -> std::path::PathBuf {
+    crate::state::persist::data_dir().join("models")
+}
+
+/* ------------------------------------------------------------------ */
+/* Apps & overrides                                                    */
+/* ------------------------------------------------------------------ */
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnownApp {
+    pub exe: String,
+    pub profile: aethr_core::profiles::ProfileId,
+    pub last_seen: i64,
+}
+
+#[tauri::command]
+pub fn known_apps(state: State<'_, Shared>) -> Result<Vec<KnownApp>, String> {
+    let s = lock(&state)?;
+    let mut rows: Vec<KnownApp> = s
+        .known_apps
+        .iter()
+        .map(|(exe, last_seen)| KnownApp {
+            exe: exe.clone(),
+            profile: s.resolve_profile(exe),
+            last_seen: *last_seen,
+        })
+        .collect();
+    rows.sort_by(|a, b| b.last_seen.cmp(&a.last_seen));
+    Ok(rows)
+}
+
+#[tauri::command]
+pub fn set_app_override(
+    state: State<'_, Shared>,
+    exe: String,
+    profile: Option<String>,
+) -> Result<(), String> {
+    let key = crate::state::basename(&exe);
+    let mut s = lock(&state)?;
+    match profile {
+        Some(p) => {
+            let id: aethr_core::profiles::ProfileId =
+                serde_json::from_value(Value::String(p)).map_err(|e| e.to_string())?;
+            s.app_overrides.insert(key, id);
+        }
+        None => {
+            s.app_overrides.remove(&key);
+        }
+    }
+    s.save_apps();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn data_dir_path() -> String {
+    crate::state::persist::data_dir().to_string_lossy().to_string()
+}
+
+/* ------------------------------------------------------------------ */
+/* Runtime                                                             */
+/* ------------------------------------------------------------------ */
+
+#[tauri::command]
+pub fn open_settings(app: tauri::AppHandle, pane: Option<String>) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("settings") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+    if let Some(pane) = pane {
+        let _ = app.emit("aethr://navigate", pane);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn quit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
+pub fn set_overlay_visible(app: tauri::AppHandle, visible: bool) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("overlay") {
+        if visible {
+            let _ = win.show();
+        } else {
+            let _ = win.hide();
+        }
+    }
+    Ok(())
+}
+
+/// First run is done: drop the marker, reveal the app, retire the welcome window.
+#[tauri::command]
+pub fn complete_onboarding(app: tauri::AppHandle) -> Result<(), String> {
+    let marker = crate::state::persist::data_dir().join("onboarded");
+    let _ = std::fs::write(marker, b"1");
+
+    if let Some(win) = app.get_webview_window("settings") {
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+    if let Some(win) = app.get_webview_window("onboarding") {
+        let _ = win.close();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn inject_text(text: String) -> Result<(), String> {
+    crate::platform::inject::type_text(&text)
+}
+
+/* ------------------------------------------------------------------ */
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn now_id() -> String {
+    format!("{}", now_ms() % 100_000_000)
+}

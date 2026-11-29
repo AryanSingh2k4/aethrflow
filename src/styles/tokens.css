@@ -1,0 +1,172 @@
+/* ============================================================
+   Aethr Flow — design tokens
+   Neutral dark application chrome, layered surfaces, one accent.
+   Light is kept as a second theme, not the reference.
+   ============================================================ */
+
+:root {
+  color-scheme: dark;
+
+  /* ---- Surfaces: four levels, not one ---- */
+  --chrome: #14100c;      /* window behind everything */
+  --surface-1: #1a1511;   /* rail, top bar */
+  --surface-2: #211b15;   /* content card */
+  --surface-3: #2a231b;   /* rows, hover */
+  --surface-4: #342b21;   /* raised: menus, keycaps */
+
+  /* Legacy surface aliases used across the panes */
+  --ink-950: #08080a;
+  --ink-900: var(--chrome);
+  --ink-850: var(--surface-1);
+  --ink-800: var(--surface-2);
+  --ink-750: var(--surface-3);
+  --ink-700: var(--surface-4);
+  --ink-600: #33333a;
+  --ink-500: #45454e;
+
+  /* ---- Text ---- */
+  --text-strong: #f6edde;
+  --text-primary: #e6dac7;
+  --text-secondary: #a89d8b;
+  --text-tertiary: #7d7264;
+  --text-faint: #574e43;
+
+  /* Legacy aliases used by older components */
+  --ink: var(--text-strong);
+  --linen: var(--surface-4);
+  --soft-ink: var(--text-secondary);
+
+  /* ---- Lines ---- */
+  --line: rgba(246, 237, 222, 0.085);
+  --line-strong: rgba(246, 237, 222, 0.16);
+  --line-soft: rgba(246, 237, 222, 0.05);
+
+  /* ---- Accent: one colour, used sparingly ---- */
+  --oxblood: #862a37;
+  --accent: var(--oxblood);
+  --accent-soft: rgba(134, 42, 55, 0.28);
+  --amber: #f5b451;
+  --tomato: #e9442a;
+  --apricot: #ffb98a;
+  --amber-soft: rgba(245, 180, 81, 0.14);
+  --live: #ff6a5e;
+  --live-soft: rgba(255, 106, 94, 0.14);
+  --ok: #57c98a;
+  --ok-soft: rgba(87, 201, 138, 0.14);
+  --warn: var(--amber);
+  --glass: var(--surface-2);
+  --glass-strong: var(--surface-1);
+
+  /* ---- The voice bar stays its own dark surface ---- */
+  --bar-ink: #171310;
+  --on-bar: #f4ead8;
+
+  /* ---- Type ---- */
+  --font-sans: "Hanken Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-display: "EB Garamond", Georgia, serif;
+  --font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-15: 15px;
+  --fs-17: 17px;
+  --fs-20: 20px;
+  --fs-24: 24px;
+  --fs-30: 30px;
+  --fs-40: 40px;
+  --fs-56: 56px;
+
+  /* ---- Space ---- */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+  --sp-16: 64px;
+
+  /* ---- Radii ---- */
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 18px;
+  --r-2xl: 22px;
+  --r-pill: 999px;
+
+  /* ---- Elevation: subtle, neutral ---- */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.55);
+  --shadow-bar: 0 12px 32px rgba(0, 0, 0, 0.55);
+
+  /* ---- Motion ---- */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-fast: 160ms;
+  --t-base: 220ms;
+  --t-slow: 320ms;
+
+  --grad-brand: var(--oxblood);
+  --grad-live: var(--live);
+  --grad-rim: transparent;
+}
+
+/* ---- Light: available, deliberately not the default ---- */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --chrome: #ebe6e1;
+  --surface-1: #f0ebe6;
+  --surface-2: #f8f5f3;
+  --surface-3: #eee9e4;
+  --surface-4: #e4ddd6;
+
+  --ink-950: #e4e4e9;
+  --ink-900: var(--chrome);
+  --ink-850: var(--surface-1);
+  --ink-800: var(--surface-2);
+  --ink-750: var(--surface-3);
+  --ink-700: var(--surface-4);
+  --ink-600: #d8d8de;
+  --ink-500: #c4c4cc;
+
+  --text-strong: #231c14;
+  --text-primary: #2e261d;
+  --text-secondary: #6b6254;
+  --text-tertiary: #8a8a94;
+  --text-faint: #b4b4bc;
+
+  --line: rgba(35, 28, 20, 0.12);
+  --line-strong: rgba(20, 20, 24, 0.18);
+  --line-soft: rgba(20, 20, 24, 0.06);
+
+  --oxblood: #6b1f2a;
+  --accent: var(--oxblood);
+  --accent-soft: rgba(122, 34, 49, 0.09);
+  --amber: #b5761c;
+  --tomato: #d8422f;
+  --apricot: #e8a06a;
+  --amber-soft: rgba(181, 118, 28, 0.12);
+  --live: #d8422f;
+  --live-soft: rgba(216, 66, 47, 0.1);
+  --ok: #1e8f5a;
+  --ok-soft: rgba(30, 143, 90, 0.1);
+  --warn: var(--amber);
+  --glass: var(--surface-2);
+  --glass-strong: var(--surface-1);
+
+  --bar-ink: #171310;
+  --on-bar: #f4ead8;
+
+  --shadow-sm: 0 1px 2px rgba(20, 20, 24, 0.08);
+  --shadow-md: 0 8px 24px rgba(20, 20, 24, 0.12);
+  --shadow-lg: 0 24px 60px rgba(20, 20, 24, 0.16);
+  --shadow-bar: 0 12px 32px rgba(0, 0, 0, 0.35);
+}

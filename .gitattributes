@@ -1,0 +1,20 @@
+# Normalize line endings: repos store LF, working copies follow the OS.
+* text=auto
+
+# Sources that must stay LF regardless of platform.
+*.rs text eol=lf
+*.toml text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.css text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.yaml text eol=lf
+
+# Windows-only shell script.
+*.ps1 text eol=crlf
+
+# Binaries — never normalize.
+*.png binary
+*.ico binary
+*.icns binary

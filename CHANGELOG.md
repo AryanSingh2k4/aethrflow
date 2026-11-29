@@ -1,0 +1,164 @@
+# Changelog
+
+## 0.1.7 — Home, reworked
+
+### Changed
+
+- **Home centre rebuilt** to the reviewed mockup: the greeting is EB Garamond
+  again with a softer second line, a one-step setup banner with progress rules
+  and a single action, a large try-it card that holds the pill ("Click here, hold
+  Caps Lock, and say something"), and the figures collapsed into one quiet line
+  under a rule.
+- **Completed setup steps are muted, not struck through** — a line through text
+  means "removed from the transcript" here.
+
+### Fixed
+
+- **Every wave bar was invisible.** `--tomato` and `--apricot` were dropped when
+  the palette was rewritten, so the pill's bars and its live dot painted
+  transparent in both the overlay and the try-it card.
+
+## 0.1.6 — new mark, close where you expect it
+
+### Changed
+
+- **New logo.** The mark is a cleaner loop-and-line; the lockup, mark and icon
+  were replaced and the app/tray icons regenerated. Component aspect ratios are
+  now read from each SVG's `viewBox`, so a future export needs no code change.
+- **Close beside the theme toggle.** The top bar now reads
+  `theme · close · minimised · maximise`; the duplicate close at the far right
+  is gone.
+
+## 0.1.5 — the bar listens, and you can touch it
+
+### Changed
+
+- **The waveform is real.** `aethr-audio` exposes the live peak from the capture
+  callback; the pipeline emits it ~16×/s while recording, and the bars are drawn
+  from that history. Silence is a flat line — no more decorative sine.
+- **Smaller pill:** 44 px tall, 250–380 px wide, Garamond 17 px for the words.
+- **Hover controls:** while listening, hovering swaps the key label for a stop
+  button and a close button; when idle, a start button appears.
+- The overlay window is now 360×84 — the pill's own rectangle — and no longer
+  click-through, because hover controls need mouse events. It still never takes
+  focus, so the caret stays where you were typing.
+
+## 0.1.4 — oxblood, and a microphone you can actually check
+
+### Fixed
+
+- **Buttons were pink.** The dark-theme accent had been lightened to `#bf5566`
+  for contrast. It is the brand oxblood again: `#862a37` (the documented dark
+  value) with a `#9d3242` hover.
+- **The microphone picker did nothing.** The pane listed devices but capture
+  always opened the Windows default. Selection is now persisted as `micId` and
+  passed to `Capture::with_device`; the device list comes from real WASAPI
+  enumeration rather than a single hard-coded entry.
+- **Quiet speech was thrown away.** A VAD miss rejected the take outright. It
+  now falls back to the raw clip unless the peak is essentially silent
+  (< −48 dBFS).
+
+### Added
+
+- **Test microphone** in General: records 1.2 s, reports the level in dBFS, and
+  says plainly when the device is delivering silence.
+
+## 0.1.3 — warmth, guidance, and a better ear
+
+### Fixed
+
+- **Crash on launch.** The new setup card asked for the recogniser before it
+  was registered, and the command panicked instead of reporting "starting".
+
+### Changed
+
+- **Warm palette restored** behind the new shell: chrome `#14100c`, rail
+  `#1a1511`, card `#211b15`, rows `#2a231b`, warm text. The layering and
+  contrast stay; only the hue came back.
+- **Setup card in the rail** — three steps (install Whisper, add a word, first
+  dictation) with a progress bar. It disappears once all three are done.
+- **Home has a right-hand column** with the figures, matching the reference
+  layout: digits stacked in a card instead of a horizontal strip.
+- **Recognition quality**: the sidecar is called with `-l en` (no more language
+  auto-detection on short clips) and `--prompt "Vocabulary: …"` built from the
+  Vocabulary pane, rebuilt whenever a word is added or removed.
+
+Verified: `whisper-cli -l en --prompt "Vocabulary: Aryan Singh."` on the test
+clip returns the exact sentence, exit 0.
+
+## 0.1.2 — shell, trigger, and the bar that ate your clicks
+
+### Fixed
+
+- **The voice bar blocked the app underneath it.** The overlay window was
+  560×260 and captured every click in that rectangle. It is now 460×150,
+  click-through (`set_ignore_cursor_events`) and non-focusable, so the field you
+  are typing in stays usable.
+- **The bar could stay on screen forever.** An error (or a cancelled take) never
+  hid the window. Errors and cancels now dismiss it.
+- **Whisper invented text from silence.** When the VAD found no speech the whole
+  recording was passed to the model, which answers with a stock sentence. No
+  speech now means "Nothing heard", not a hallucinated transcript.
+
+### Changed
+
+- **New shell.** 54 px top bar (collapse, wordmark, theme, window controls),
+  236 px rail collapsible to 56 px with icons, a single inset content card at
+  1040 px, four neutral surfaces instead of one, and no promotional card or
+  quit button in the rail.
+- **Type.** Hanken Grotesk for the whole interface; EB Garamond only for the
+  voice-bar transcript and the onboarding hero.
+- **Caps Lock trigger with three gestures:** hold to talk, double-tap for
+  hands-free, single tap to end. Caps Lock is swallowed while Aethr runs, so the
+  caps state never flips.
+- Version bump to 0.1.2.
+
+## 0.1.1 — hotkey correctness
+
+### Fixed
+
+- **"Hold" hints showed the toggle combination.** Home, the voice bar and the
+  idle hint read `hotkey` (Ctrl+Shift+Space) even in push-to-talk mode, so a
+  hold-mode user was told to hold a tap combination. Every hold surface now
+  reads `pttKey`, and the bar refreshes when settings change.
+- **A bare spacebar was registered as a global hotkey.** Onboarding saved
+  `{ mods: [], key: "Right Ctrl" }` as the *toggle* hotkey, and the key lookup
+  fell back to `Space` for any name it did not recognise. Pressing space
+  anywhere started a dictation.
+  - Unknown key names now resolve to nothing.
+  - A modifier-less combination is rejected before it can be registered.
+  - Settings files carrying the broken value are repaired on launch, and the
+    trigger is reset to `Ctrl+Shift+Space` in toggle mode so the app works
+    immediately.
+- **Push-to-talk never started when bound to Alt.** The hook only handled
+  `WM_KEYDOWN`/`WM_KEYUP`; Alt and F10 arrive as `WM_SYSKEYDOWN`/`WM_SYSKEYUP`.
+- **The toggle hotkey was never registered on some launches.** `rebind` could
+  run before the hotkey thread published its id and quietly queue a request that
+  nothing ever applied. It now waits for the thread and confirms the result.
+- **Mode switching was cosmetic.** Toggle and push-to-talk are now mutually
+  exclusive: choosing one disables the other.
+- **"Change" did nothing.** It now captures a real key combination, validates
+  it, saves it, and re-registers without a restart.
+- **Push-to-talk had its own key.** It is now `pttKey`, independent of the
+  toggle shortcut, and selectable (Right Ctrl, F8, F9, Caps Lock).
+- **Alt is no longer offered as a push-to-talk key.** Holding Alt alone opens
+  the menu bar in most apps and steals focus mid-dictation. A saved `LeftAlt`
+  migrates to `F8`.
+- **Injected input was ignored wholesale.** The hook now ignores only events
+  Aethr itself synthesised (tagged via `dwExtraInfo`), so AutoHotkey,
+  on-screen keyboards and accessibility tools work.
+- **Hotkey failures were silent.** Registration errors and a blocked keyboard
+  hook now surface as a toast instead of "nothing happens".
+
+### Changed
+
+- **Models can be downloaded individually.** Every row has its own Download
+  action, Whisper Small (466 MB) is offered alongside Base and Tiny, and the
+  install button is always present.
+- Version bump to 0.1.1 so an upgrade is distinguishable from 0.1.0.
+
+## 0.1.0 — first complete build
+
+- Offline dictation: capture → VAD → Whisper/sidecar → rules → injection.
+- Paper-and-ink design language (`DESIGN.md`), hand-drawn stroke mark.
+- 251 workspace tests; MSI and NSIS installers.

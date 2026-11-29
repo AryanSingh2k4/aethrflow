@@ -1,0 +1,105 @@
+# Spoken structural commands. Terminal/Search never fire them; Code never
+# fires them because code symbol conventions take precedence.
+- name: new line
+  profile: prose
+  input: "hello new line world"
+  expect: "Hello\nWorld."
+  must_change: true
+
+- name: new paragraph
+  profile: prose
+  input: "hello new paragraph world"
+  expect: "Hello\n\nWorld."
+  must_change: true
+
+- name: period command
+  profile: prose
+  input: "hello period next sentence"
+  expect: "Hello. Next sentence."
+  must_change: true
+
+- name: comma command
+  profile: prose
+  input: "hello comma world"
+  expect: "Hello, world."
+  must_change: true
+
+- name: question mark command
+  profile: prose
+  input: "what question mark"
+  expect: "What?"
+  must_change: true
+
+- name: exclamation mark command
+  profile: prose
+  input: "wow exclamation mark"
+  expect: "Wow!"
+  must_change: true
+
+- name: colon command
+  profile: prose
+  input: "note colon check this"
+  expect: "Note: check this."
+  must_change: true
+
+- name: semicolon command
+  profile: prose
+  input: "first semicolon second"
+  expect: "First; second."
+  must_change: true
+
+- name: quote unquote pair
+  profile: prose
+  input: "quote hello world unquote"
+  expect: "\"Hello world\"."
+  must_change: true
+
+- name: in quotes form
+  profile: prose
+  input: "in quotes hello world"
+  expect: "\"Hello world\"."
+  must_change: true
+
+- name: open close paren
+  profile: prose
+  input: "call open paren now close paren"
+  expect: "Call (now)."
+  must_change: true
+
+- name: open paren at start
+  profile: prose
+  input: "open paren hello close paren"
+  expect: "(Hello)."
+  must_change: true
+
+- name: unterminated quote survives
+  profile: prose
+  input: "quote no closing"
+  expect: "Quote no closing."
+
+- name: email comma and newline
+  profile: email
+  input: "dear john comma new line thanks"
+  expect: "Dear john,\nThanks."
+  must_change: true
+
+- name: terminal footgun literal
+  profile: terminal
+  input: "new paragraph ls dash la"
+  expect: "new paragraph ls dash la"
+
+- name: code does not take period
+  profile: code
+  input: "hello period world"
+  expect: "hello period world"
+
+- name: search keeps command words
+  profile: search
+  input: "hello new line world"
+  expect: "hello new line world"
+
+- name: lone paragraph command
+  profile: prose
+  input: "new paragraph"
+  expect: ""
+  must_change: true

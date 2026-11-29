@@ -1,0 +1,165 @@
+# Filler stripping. Hesitations are always safe; multi-word fillers only at a
+# clause edge, and never when they are doing real work ("you know the answer",
+# "sort of works").
+- name: filler mid-sentence
+  profile: chat
+  input: "hey um can you send it"
+  expect: "Hey can you send it."
+  must_change: true
+
+- name: filler leading uh
+  profile: chat
+  input: "uh I think so"
+  expect: "I think so."
+  must_change: true
+
+- name: filler between short clauses
+  profile: chat
+  input: "so um yes"
+  expect: "So yes."
+  must_change: true
+
+- name: filler between words
+  profile: chat
+  input: "hello um world"
+  expect: "Hello world."
+  must_change: true
+
+- name: filler inside progressive
+  profile: chat
+  input: "I was uh thinking"
+  expect: "I was thinking."
+  must_change: true
+
+- name: erm filler
+  profile: chat
+  input: "that was erm awkward"
+  expect: "That was awkward."
+  must_change: true
+
+- name: hmm filler
+  profile: chat
+  input: "hmm let me think"
+  expect: "Let me think."
+  must_change: true
+
+- name: you know leading
+  profile: chat
+  input: "you know, this is fine"
+  expect: "This is fine."
+  must_change: true
+
+- name: you know after comma
+  profile: chat
+  input: "well you know, it depends"
+  expect: "Well, it depends."
+  must_change: true
+
+- name: sort of leading clause
+  profile: chat
+  input: "sort of, I agree"
+  expect: "I agree."
+  must_change: true
+
+- name: kind of leading clause
+  profile: chat
+  input: "kind of, it works"
+  expect: "It works."
+  must_change: true
+
+- name: sort of before verb keeps
+  profile: chat
+  input: "I sort of like it"
+  expect: "I sort of like it."
+
+- name: kind of mid-clause keeps
+  profile: chat
+  input: "I kind of want to go"
+  expect: "I kind of want to go."
+
+- name: you know with object keeps
+  profile: chat
+  input: "you know the answer"
+  expect: "You know the answer."
+
+- name: leading filler with comma
+  profile: chat
+  input: "um, hello there"
+  expect: "Hello there."
+  must_change: true
+
+- name: filler before comma
+  profile: chat
+  input: "hey uh, what's up"
+  expect: "Hey, what's up."
+  must_change: true
+
+- name: filler before full stop
+  profile: chat
+  input: "okay um."
+  expect: "Okay."
+  must_change: true
+
+- name: filler in middle of sentence
+  profile: chat
+  input: "I think um we should go"
+  expect: "I think we should go."
+  must_change: true
+
+- name: double commas collapse
+  profile: chat
+  input: "so, um, yes"
+  expect: "So, yes."
+  must_change: true
+
+- name: you know what survives
+  profile: chat
+  input: "you know what I mean"
+  expect: "You know what I mean."
+
+- name: sort of works survives
+  profile: chat
+  input: "sort of works"
+  expect: "Sort of works."
+
+- name: hmm at start
+  profile: chat
+  input: "hmm I am not sure"
+  expect: "I am not sure."
+  must_change: true
+
+- name: you know between commas
+  profile: chat
+  input: "it was, you know, fine"
+  expect: "It was, fine."
+  must_change: true
+
+- name: email filler
+  profile: email
+  input: "hi um thanks"
+  expect: "Hi thanks."
+  must_change: true
+
+- name: prose filler
+  profile: prose
+  input: "the um report is ready"
+  expect: "The report is ready."
+  must_change: true
+
+- name: generic filler
+  profile: generic
+  input: "so um anyway"
+  expect: "So anyway."
+  must_change: true
+
+- name: repeated hesitation
+  profile: chat
+  input: "um um hello"
+  expect: "Hello."
+  must_change: true
+
+- name: code filler still stripped
+  profile: code
+  input: "const um value"
+  expect: "const value"
+  must_change: true

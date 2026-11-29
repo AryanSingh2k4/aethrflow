@@ -1,0 +1,13 @@
+[package]
+name = "aethr-licence"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Offline licence files: Ed25519-signed, no activation server, no phone-home."
+
+[dependencies]
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+base64 = "0.22"
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

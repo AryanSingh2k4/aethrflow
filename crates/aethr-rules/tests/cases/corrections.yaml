@@ -1,0 +1,151 @@
+# Explicit retractions delete from utterance start; non-cancel cues remove only
+# the cue word and keep both clauses.
+- name: scratch that canonical
+  profile: chat
+  input: "send it to John, wait, scratch that, send it to Mary"
+  expect: "Send it to Mary."
+  must_change: true
+
+- name: scratch that at start
+  profile: prose
+  input: "scratch that, hello world"
+  expect: "Hello world."
+  must_change: true
+
+- name: never mind that
+  profile: prose
+  input: "buy milk never mind that buy bread"
+  expect: "Buy bread."
+  must_change: true
+
+- name: forget that
+  profile: prose
+  input: "forget that, let's start"
+  expect: "Let's start."
+  must_change: true
+
+- name: strike that
+  profile: chat
+  input: "strike that, new plan"
+  expect: "New plan."
+  must_change: true
+
+- name: never mind that with comma
+  profile: prose
+  input: "never mind that, hello"
+  expect: "Hello."
+  must_change: true
+
+- name: retraction before name
+  profile: chat
+  input: "tell John, wait, scratch that, tell Mary"
+  expect: "Tell Mary."
+  must_change: true
+
+- name: actually between commas
+  profile: chat
+  input: "send it to John, actually, send it to Mary"
+  expect: "Send it to John, send it to Mary."
+  must_change: true
+
+- name: wait and no sorry cascade
+  profile: chat
+  input: "I think, wait, no sorry, I know"
+  expect: "I think, I know."
+  must_change: true
+
+- name: sorry between commas
+  profile: chat
+  input: "hello, sorry, can you help"
+  expect: "Hello, can you help."
+  must_change: true
+
+- name: sorry leading with comma
+  profile: chat
+  input: "sorry, can you help"
+  expect: "Can you help."
+  must_change: true
+
+- name: i mean leading cue
+  profile: chat
+  input: "I mean, send it now"
+  expect: "Send it now."
+  must_change: true
+
+- name: i mean it survives
+  profile: prose
+  input: "I mean it"
+  expect: "I mean it."
+
+- name: wait leading cue
+  profile: chat
+  input: "wait, send it"
+  expect: "Send it."
+  must_change: true
+
+- name: wait for me survives
+  profile: chat
+  input: "wait for me"
+  expect: "Wait for me."
+
+- name: wait between commas
+  profile: chat
+  input: "John, wait, send it"
+  expect: "John, send it."
+  must_change: true
+
+- name: actually at end survives
+  profile: chat
+  input: "send it actually"
+  expect: "Send it actually."
+
+- name: actually before comma
+  profile: chat
+  input: "send it to John actually, send it to Mary"
+  expect: "Send it to John, send it to Mary."
+  must_change: true
+
+- name: no sorry leading
+  profile: chat
+  input: "no sorry, I disagree"
+  expect: "I disagree."
+  must_change: true
+
+- name: i mean before comma
+  profile: chat
+  input: "I mean, the answer is no"
+  expect: "The answer is no."
+  must_change: true
+
+- name: wait with question
+  profile: chat
+  input: "wait, what did you say"
+  expect: "What did you say."
+
+- name: actually leading
+  profile: chat
+  input: "actually, it works"
+  expect: "It works."
+  must_change: true
+
+- name: wait then correction
+  profile: chat
+  input: "send it to John, wait, send it to Mary"
+  expect: "Send it to John, send it to Mary."
+  must_change: true
+
+- name: sorry for the delay survives
+  profile: email
+  input: "sorry for the delay"
+  expect: "Sorry for the delay."
+
+- name: i mean business survives
+  profile: prose
+  input: "I mean business"
+  expect: "I mean business."
+
+- name: retraction keeps following clause
+  profile: prose
+  input: "start over scratch that begin again"
+  expect: "Begin again."
+  must_change: true

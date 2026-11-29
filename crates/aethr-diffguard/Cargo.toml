@@ -1,0 +1,9 @@
+[package]
+name = "aethr-diffguard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Verifies that an LLM's cleaned transcript never invents or reorders content."
+
+[dependencies]
+thiserror = { workspace = true }

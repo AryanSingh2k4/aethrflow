@@ -1,0 +1,255 @@
+import type {
+  Dictation,
+  MicDevice,
+  Profile,
+  Settings,
+  Snippet,
+  Stats,
+  Term,
+} from "./types";
+
+const now = Date.now();
+const min = 60_000;
+const hr = 60 * min;
+const day = 24 * hr;
+
+export const DEFAULT_PROFILES: Profile[] = [
+  {
+    id: "chat",
+    label: "Chat",
+    blurb: "Casual, short, no paragraphs unless asked.",
+    apps: ["Slack", "Teams", "Discord", "WhatsApp"],
+    tone: "casual",
+    enabled: true,
+    autoCaps: true,
+    autoPunctuation: true,
+    numberConversion: true,
+    structuralCommands: false,
+    codeConventions: false,
+    fillers: true,
+  },
+  {
+    id: "email",
+    label: "Email",
+    blurb: "Formal, full sentences, greeting capitalised.",
+    apps: ["Outlook", "Gmail", "Thunderbird"],
+    tone: "formal",
+    enabled: true,
+    autoCaps: true,
+    autoPunctuation: true,
+    numberConversion: true,
+    structuralCommands: true,
+    codeConventions: false,
+    fillers: true,
+  },
+  {
+    id: "prose",
+    label: "Prose",
+    blurb: "Documents and notes. Paragraph commands on.",
+    apps: ["Word", "Obsidian", "Notion", "Google Docs"],
+    tone: "casual",
+    enabled: true,
+    autoCaps: true,
+    autoPunctuation: true,
+    numberConversion: true,
+    structuralCommands: true,
+    codeConventions: false,
+    fillers: true,
+  },
+  {
+    id: "code",
+    label: "Code",
+    blurb: "Casing preserved. Spoken symbols become syntax.",
+    apps: ["VS Code", "JetBrains", "Zed", "Sublime Text"],
+    tone: "literal",
+    enabled: true,
+    autoCaps: false,
+    autoPunctuation: false,
+    numberConversion: false,
+    structuralCommands: true,
+    codeConventions: true,
+    fillers: true,
+  },
+  {
+    id: "terminal",
+    label: "Terminal",
+    blurb: "Never auto-enters. Only “execute” presses Enter.",
+    apps: ["Windows Terminal", "PowerShell", "Command Prompt"],
+    tone: "literal",
+    enabled: true,
+    autoCaps: false,
+    autoPunctuation: false,
+    numberConversion: false,
+    structuralCommands: false,
+    codeConventions: true,
+    fillers: false,
+  },
+  {
+    id: "search",
+    label: "Search",
+    blurb: "One line, no punctuation, no numbers.",
+    apps: ["Explorer", "Browser omnibox"],
+    tone: "literal",
+    enabled: true,
+    autoCaps: false,
+    autoPunctuation: false,
+    numberConversion: false,
+    structuralCommands: false,
+    codeConventions: false,
+    fillers: true,
+  },
+  {
+    id: "generic",
+    label: "Generic",
+    blurb: "Everything else. Sensible defaults, never guesses.",
+    apps: [],
+    tone: "casual",
+    enabled: true,
+    autoCaps: true,
+    autoPunctuation: true,
+    numberConversion: true,
+    structuralCommands: true,
+    codeConventions: false,
+    fillers: true,
+  },
+];
+
+export const DEFAULT_SETTINGS: Settings = {
+  hotkey: { mods: ["ctrl", "shift"], key: "Space" },
+  mode: "toggle",
+  pttKey: "CapsLock",
+  micId: "",
+  launchAtLogin: true,
+  sound: false,
+  injection: "type",
+  theme: "ink",
+  retentionDays: 30,
+  showOverlayPreviews: true,
+  autoDictionary: true,
+  edition: "beta",
+  version: "0.1.7",
+};
+
+export const MOCK_DICTATIONS: Dictation[] = [
+  {
+    id: "d-1",
+    at: now - 26 * min,
+    app: "Slack",
+    profile: "chat",
+    durationMs: 8400,
+    latencyMs: 640,
+    words: 24,
+    raw: "hey um so I wanted to check in about the the pricing page and uh can you actually make sure it's ready by Thursday",
+    final:
+      "Hey — wanted to check in on the pricing page. Can you make sure it's ready by Thursday?",
+    fixes: [
+      { kind: "filler", label: "2 fillers", detail: "“um”, “uh”" },
+      { kind: "repetition", label: "1 repeat", detail: "“the the”" },
+      { kind: "correction", label: "1 correction", detail: "“and uh can you” → “Can you”" },
+    ],
+  },
+  {
+    id: "d-2",
+    at: now - 2 * hr,
+    app: "Outlook",
+    profile: "email",
+    durationMs: 15200,
+    latencyMs: 710,
+    words: 61,
+    raw: "hi sarah i want to follow up on the contract we discussed yesterday the legal team is still reviewing clause four point two and i expect we will have a redline by friday afternoon let me know if that timeline works for you",
+    final:
+      "Hi Sarah,\n\nI want to follow up on the contract we discussed yesterday. The legal team is still reviewing clause 4.2 and I expect we'll have a redline by Friday afternoon.\n\nLet me know if that timeline works for you.",
+    fixes: [
+      { kind: "punctuation", label: "4 punctuation", detail: "sentences + greeting" },
+      { kind: "number", label: "1 number", detail: "“four point two” → “4.2”" },
+      { kind: "command", label: "1 paragraph", detail: "“new paragraph”" },
+    ],
+  },
+  {
+    id: "d-3",
+    at: now - 5 * hr,
+    app: "VS Code",
+    profile: "code",
+    durationMs: 5200,
+    latencyMs: 520,
+    words: 11,
+    raw: "const port equals process dot env dot port or fall back to three thousand",
+    final: "const port = process.env.port ?? 3000",
+    fixes: [
+      { kind: "command", label: "5 symbols", detail: "equals, dot ×2, or…" },
+    ],
+  },
+  {
+    id: "d-4",
+    at: now - day - 3 * hr,
+    app: "Obsidian",
+    profile: "prose",
+    durationMs: 22400,
+    latencyMs: 880,
+    words: 94,
+    raw: "the thing i keep coming back to is that um local dictation is not really about privacy for most people it's about not having a round trip it's about the text already being there when you stop talking and i think that's the part people feel before they can explain it",
+    final:
+      "The thing I keep coming back to is that local dictation isn't really about privacy for most people — it's about not having a round trip. It's about the text already being there when you stop talking. I think that's the part people feel before they can explain it.",
+    fixes: [
+      { kind: "filler", label: "1 filler", detail: "“um”" },
+      { kind: "punctuation", label: "3 punctuation", detail: "sentence boundaries" },
+      { kind: "correction", label: "1 contraction", detail: "“it is” → “it's”" },
+    ],
+  },
+  {
+    id: "d-5",
+    at: now - 2 * day,
+    app: "Windows Terminal",
+    profile: "terminal",
+    durationMs: 3100,
+    latencyMs: 480,
+    words: 9,
+    raw: "git rebase dash i main",
+    final: "git rebase -i main",
+    fixes: [{ kind: "command", label: "1 symbol", detail: "“dash i” → “-i”" }],
+  },
+];
+
+export const MOCK_TERMS: Term[] = [
+  { id: "t-1", term: "Aethr", soundsLike: ["either", "ether", "aether"], uses: 34, learned: true },
+  { id: "t-2", term: "Parakeet", soundsLike: ["parakeet", "parrot keet"], uses: 12 },
+  { id: "t-3", term: "Kubernetes", soundsLike: ["kuberneties", "kube internets"], uses: 8 },
+  { id: "t-4", term: "Cheyene", soundsLike: ["cheyenne", "shane"], uses: 6, learned: true },
+];
+
+export const MOCK_SNIPPETS: Snippet[] = [
+  {
+    id: "s-1",
+    trigger: "my address",
+    expansion: "14 Rosewood Lane, Flat 3, Bristol BS1 4TQ",
+    uses: 21,
+  },
+  {
+    id: "s-2",
+    trigger: "my calendar",
+    expansion: "https://cal.com/aethr/20min",
+    uses: 14,
+  },
+  {
+    id: "s-3",
+    trigger: "sign off",
+    expansion: "Best,\nAryan",
+    uses: 63,
+  },
+];
+
+export const MOCK_MICS: MicDevice[] = [
+  { id: "m-1", name: "Microphone Array (Realtek)", isDefault: true },
+  { id: "m-2", name: "Shure MV7", isDefault: false },
+  { id: "m-3", name: "Headset Earphone (Jabra)", isDefault: false },
+];
+
+export const MOCK_STATS: Stats = {
+  wordsToday: 1840,
+  wordsWeek: 11420,
+  timeSavedMin: 412,
+  streakDays: 12,
+  avgLatencyMs: 640,
+  correctionsFixed: 96,
+  acceptanceRate: 0.972,
+};

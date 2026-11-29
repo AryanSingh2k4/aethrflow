@@ -1,0 +1,11 @@
+[package]
+name = "aethr-asr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Speech recognition adapters: WAV decode, sidecar engine, and a deterministic test engine."
+
+[dependencies]
+hound = "3"
+serde = { workspace = true }
+thiserror = { workspace = true }

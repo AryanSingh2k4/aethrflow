@@ -1,0 +1,137 @@
+# Numbers, times, emails and URLs. G6: conversion is off in Code, Terminal and
+# Search; the same utterance stays spoken there.
+- name: time with meridiem
+  profile: chat
+  input: "let's meet at three thirty p m"
+  expect: "Let's meet at 3:30 PM."
+  must_change: true
+
+- name: bare time
+  profile: chat
+  input: "five thirty"
+  expect: "5:30."
+  must_change: true
+
+- name: time with oh
+  profile: chat
+  input: "three o five"
+  expect: "3:05."
+  must_change: true
+
+- name: time with forty five
+  profile: chat
+  input: "eleven forty five"
+  expect: "11:45."
+  must_change: true
+
+- name: noon passes through
+  profile: chat
+  input: "meet at noon"
+  expect: "Meet at noon."
+
+- name: midnight passes through
+  profile: chat
+  input: "midnight"
+  expect: "Midnight."
+
+- name: twelve o'clock
+  profile: chat
+  input: "twelve o'clock"
+  expect: "12:00."
+  must_change: true
+
+- name: five thousand
+  profile: prose
+  input: "the budget is five thousand dollars"
+  expect: "The budget is 5,000 dollars."
+  must_change: true
+
+- name: two hundred and fifty
+  profile: prose
+  input: "two hundred and fifty people"
+  expect: "250 people."
+  must_change: true
+
+- name: twenty one
+  profile: prose
+  input: "twenty one"
+  expect: "21."
+  must_change: true
+
+- name: one thousand two hundred
+  profile: prose
+  input: "one thousand two hundred"
+  expect: "1,200."
+  must_change: true
+
+- name: three million
+  profile: prose
+  input: "three million"
+  expect: "3,000,000."
+  must_change: true
+
+- name: one hundred and five
+  profile: prose
+  input: "one hundred and five"
+  expect: "105."
+  must_change: true
+
+- name: email simple
+  profile: chat
+  input: "send it to john at gmail dot com"
+  expect: "Send it to john@gmail.com."
+  must_change: true
+
+- name: email dotted local part
+  profile: chat
+  input: "email john dot smith at example dot org"
+  expect: "Email john.smith@example.org."
+  must_change: true
+
+- name: email io domain
+  profile: email
+  input: "write to mary at example dot io"
+  expect: "Write to mary@example.io."
+  must_change: true
+
+- name: url dev domain
+  profile: chat
+  input: "go to aethr dot dev"
+  expect: "Go to aethr.dev."
+  must_change: true
+
+- name: url with www
+  profile: chat
+  input: "visit www dot example dot com"
+  expect: "Visit www.example.com."
+  must_change: true
+
+- name: dot com stopword guard
+  profile: prose
+  input: "the dot com bubble"
+  expect: "The dot com bubble."
+
+- name: ambiguous number words stay spoken
+  profile: prose
+  input: "five six people"
+  expect: "Five six people."
+
+- name: invalid tens stay spoken
+  profile: prose
+  input: "twenty thirty"
+  expect: "Twenty thirty."
+
+- name: code keeps numbers spoken
+  profile: code
+  input: "the budget is five thousand dollars"
+  expect: "the budget is five thousand dollars"
+
+- name: terminal keeps time spoken
+  profile: terminal
+  input: "let's meet at three thirty p m"
+  expect: "let's meet at three thirty p m"
+
+- name: search keeps time spoken
+  profile: search
+  input: "five thirty"
+  expect: "five thirty"

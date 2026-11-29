@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Aethr Flow design notes</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;600&family=EB+Garamond:wght@400;500&display=swap">
+<style>
+:root{--paper:#EEE9E6;--surf:#F8F5F3;--ink:#231C14;--soft:#6B6254;--line:rgba(35,28,20,.14);--oxblood:#6B1F2A;--apricot:#FFB98A;--tomato:#E9442A;--bar:#17130E;--on:#F4EDDD;--dark:#231C14;--serif:"EB Garamond",Georgia,serif;--sans:"Hanken Grotesk",system-ui,sans-serif;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--oxblood:#862A37;--paper:#1D1913;--surf:#26211A;--ink:#F1E9D8;--soft:#A89F8E;--line:rgba(241,233,216,.16);color-scheme:dark}}
+:root[data-theme="dark"]{--oxblood:#862A37;--paper:#1D1913;--surf:#26211A;--ink:#F1E9D8;--soft:#A89F8E;--line:rgba(241,233,216,.16);color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 16px/1.55 var(--sans)}
+main{max-width:1040px;margin:0 auto;padding:40px 32px 120px}
+.top{display:flex;justify-content:space-between;align-items:center}
+.tg{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px}
+.tg button{border:0;background:none;color:var(--soft);font:600 14px var(--sans);padding:6px 14px;border-radius:7px;cursor:pointer}
+.tg button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.wm{font:400 27px/1 var(--serif)}
+.soft{color:var(--soft)}
+h1{font:400 clamp(44px,6.4vw,76px)/1.02 var(--serif);letter-spacing:-.02em;margin:0 0 24px;max-width:10ch}
+.hero{display:grid;grid-template-columns:1fr 1.05fr;gap:48px;align-items:center;margin-top:72px}
+h2{font:400 40px/1.1 var(--serif);margin:0 0 12px}
+.lede{font-size:19px;max-width:44ch;color:var(--soft)}
+section{margin-top:112px}
+section>p{max-width:52ch;color:var(--soft)}
+:focus-visible{outline:2px solid var(--oxblood);outline-offset:3px}
+
+.stage{margin-top:0;background:var(--oxblood);border-radius:28px;padding:clamp(16px,3vw,32px)}
+.win{background:var(--surf);border-radius:16px;height:320px;position:relative;overflow:hidden;box-shadow:0 20px 40px rgb(40,8,14/.4)}
+.doc{padding:28px 28px;font:400 22px/1.35 var(--serif);max-width:24em}
+.cur{display:inline-block;width:2px;height:.95em;background:var(--oxblood);vertical-align:-3px}
+.bar{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);width:min(380px,calc(100% - 24px));height:52px;border-radius:26px;background:var(--bar);color:var(--on);border:0;display:flex;align-items:center;gap:14px;padding:0 22px;cursor:pointer;font:inherit;text-align:left;box-shadow:0 10px 24px rgb(35 28 20/.3);transition:opacity .22s ease-out}
+.bar[data-s=idle]{opacity:0;pointer-events:none}
+.slot{flex:1;min-width:0;height:28px;position:relative;white-space:nowrap;overflow:hidden}
+.mt{display:none;width:100%;height:28px}
+.bar[data-s=listen] .mt{display:block}
+.tx{display:none;font:400 20px/28px var(--serif)}
+.bar[data-s=clean] .tx,.bar[data-s=done] .tx{display:block}
+.k{font-size:13px;opacity:.55;flex:none}
+.rec{width:9px;height:9px;border-radius:50%;background:var(--tomato);flex:none;display:none}
+.bar[data-s=listen] .rec{display:block}
+.ok{display:none;flex:none}
+.bar[data-s=done] .ok{display:block}
+.go{position:absolute;left:50%;bottom:32px;transform:translateX(-50%);background:var(--ink);color:var(--paper);border:0;border-radius:10px;padding:12px 22px;font:600 15px var(--sans);cursor:pointer}
+.bar:not([data-s=idle])~.go{display:none}
+.t{display:inline-block;position:relative;overflow:hidden;white-space:pre;max-width:14ch;vertical-align:top;transition:max-width .35s ease-out,opacity .35s ease-out,color .3s}
+.t.cut::after{content:"";position:absolute;left:0;right:0;top:50%;height:8px;margin-top:-4px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='8'%3E%3Cpath d='M0 4Q3.5-1 7 4T14 4' fill='none' stroke='%23E9442A' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") repeat-x;animation:dr .3s ease-out}
+.t.gone{max-width:0;opacity:0}
+.t.chg{color:var(--apricot)}
+@keyframes dr{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+.cap{margin-top:16px;color:var(--on);opacity:.8;font-size:15px}
+
+.sk{display:flex;flex-wrap:wrap;gap:20px;margin-top:32px}
+.sk span{display:inline-block;border:2px solid var(--dark);border-radius:14px;padding:8px 18px;font:600 15px var(--sans);box-shadow:3px 3px 0 var(--dark);color:var(--dark)}
+.sk .a{background:var(--tomato);transform:rotate(-2.5deg)}
+.sk .b{background:var(--oxblood);color:var(--on);transform:rotate(1.5deg)}
+.sk .c{background:var(--apricot);transform:rotate(-1deg)}
+
+.app{margin-top:32px;background:var(--surf);border:1px solid var(--line);border-radius:24px;display:grid;grid-template-columns:200px 1fr;overflow:hidden;box-shadow:0 20px 40px rgb(35 28 20/.1)}
+.nav{padding:28px 16px}
+.nav div{padding:9px 14px;border-radius:12px;color:var(--soft);font-size:15px}
+.nav .on{background:var(--line);color:var(--ink);font-weight:600}
+.nav .wm{font-size:23px;color:var(--ink);padding:0 14px 20px}
+.pane{padding:36px 44px 40px;border-left:1px solid var(--line);max-width:640px}
+.eng{display:flex;gap:16px;padding:22px 0;border-top:1px solid var(--line);margin-top:20px;align-items:flex-start}
+.eng+.eng{margin-top:0}
+.eng h3{font:400 25px/1.2 var(--serif);margin:0 0 4px}
+.eng p{margin:0;color:var(--soft);font-size:15px}
+.tk{flex:none;width:26px;height:26px;margin-top:2px}
+.btn{margin-top:14px;background:var(--ink);color:var(--paper);border:0;border-radius:10px;padding:10px 20px;font:600 15px var(--sans);cursor:pointer}
+.line{display:flex;justify-content:space-between;gap:20px;align-items:center;padding:22px 0;border-top:1px solid var(--line)}
+.line b{font-weight:600}.line p{margin:0;color:var(--soft);font-size:15px}
+.sw{flex:none;width:46px;height:28px;border-radius:14px;border:0;background:var(--line);position:relative;cursor:pointer}
+.sw::after{content:"";position:absolute;top:4px;left:4px;width:20px;height:20px;border-radius:50%;background:var(--surf);transition:transform .22s ease-out}
+.sw[aria-checked=true]{background:var(--oxblood)}.sw[aria-checked=true]::after{transform:translateX(18px)}
+.h{padding:18px 0;border-top:1px solid var(--line);font:400 22px/1.3 var(--serif)}
+.h small{display:flex;gap:10px;align-items:center;margin-top:6px;font:400 14px var(--sans);color:var(--soft)}
+.h small i{font:600 12px var(--sans);font-style:normal;border:1.5px solid var(--dark);background:var(--oxblood);color:var(--on);border-radius:10px;padding:1px 9px;transform:rotate(-1.5deg)}
+
+.strip{display:flex;height:220px;border-radius:28px;overflow:hidden;margin-top:32px}
+.strip div{padding:18px 20px;display:flex;flex-direction:column;justify-content:flex-end;font-size:14px;min-width:0}
+.strip b{font:400 25px/1.1 var(--serif)}
+.strip .v{writing-mode:vertical-rl;padding:18px 8px;align-items:flex-start;justify-content:flex-start}
+.spec{margin-top:32px;font:400 clamp(30px,5vw,56px)/1.1 var(--serif);max-width:16em;letter-spacing:-.01em}
+.sn{margin-top:20px;color:var(--soft);max-width:52ch}
+@media (max-width:700px){.app{grid-template-columns:1fr}.nav{display:none}.pane{border-left:0;padding:28px 24px}.strip{flex-direction:column;height:auto}.strip .v{writing-mode:horizontal-tb}.strip div{min-height:90px}.doc{font-size:19px;padding:24px}}
+@media (max-width:860px){.hero{grid-template-columns:1fr;gap:32px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><span class="wm">Aethr Flow</span><div class="tg" role="group" aria-label="Theme"><button type="button" data-m="light">Light</button><button type="button" data-m="dark">Dark</button><button type="button" data-m="system">System</button></div></div>
+  <div class="hero"><div><h1>Say it messy. Read it clean.</h1>
+  <p class="lede">A dictation app that tidies what you said, quietly, in whatever you’re typing in. The design should feel like a careful hand with a pencil, not a control panel.</p></div>
+  <div class="stage">
+    <div class="win">
+      <div class="doc">Hi Priya, quick note before the call. <span id="out"></span><span class="cur"></span></div>
+      <button class="bar" id="bar" data-s="idle" type="button" aria-live="polite">
+        <span class="rec"></span>
+        <svg class="ok" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#F4EDDD" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5l4 4 8-9.5"/></svg>
+        <span class="slot"><svg class="mt" viewBox="0 0 160 28" preserveAspectRatio="none"><path id="wv" d="M0 14H160" fill="none" stroke="#E9442A" stroke-width="2.4" stroke-linecap="round"/></svg><span class="tx" id="tx"></span></span>
+        <span class="k">Right Ctrl</span>
+      </button>
+      <button class="go" id="go" type="button">Hold to dictate</button>
+    </div>
+    <p class="cap">Click the button. The wave is your voice, the scribbles are what gets taken out.</p>
+  </div></div>
+  <div class="sk"><span class="a">Listening</span><span class="b">Cleaned</span><span class="c">Not typed: password field</span></div>
+  <p class="sn" style="margin-top:16px">Status stickers sit in the bar and in history. They are the one playful thing.</p>
+
+  <section>
+    <h2>Settings</h2>
+    <p>Large type, soft corners, plenty of room. One choice at a time, written in plain words.</p>
+    <div class="app">
+      <div class="nav"><div class="wm">Aethr Flow</div><div>General</div><div>Hotkeys</div><div class="on">Models</div><div>Cleanup</div><div>Dictionary</div><div>History</div><div>Privacy</div></div>
+      <div class="pane">
+        <h2>Models</h2>
+        <p class="soft" style="margin:0">Your voice is turned into text on this PC. Nothing is uploaded.</p>
+        <div class="eng"><svg class="tk" viewBox="0 0 26 26" fill="none" stroke="var(--oxblood)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-label="Selected"><circle cx="13" cy="13" r="11"/><path d="M7.5 13.5l4 4 7-9"/></svg><div><h3>Windows Speech Recognition</h3><p>Already on your PC, works offline. It answered a moment ago.</p></div></div>
+        <div class="eng"><svg class="tk" viewBox="0 0 26 26" fill="none" stroke="var(--soft)" stroke-width="2"><circle cx="13" cy="13" r="11"/></svg><div><h3>Whisper</h3><p>More accurate. One download, then it works offline too.</p><button class="btn" type="button">Download model</button></div></div>
+        <div class="line"><div><b>Rewrite with a local model</b><p>Any rewrite that adds or drops a word is thrown out.</p></div><button class="sw" id="sw" role="switch" aria-checked="false" aria-label="Rewrite with a local model"></button></div>
+        <div class="h">The meeting is at 3:30 on Friday.<small><i>Cleaned</i>Removed 3 fillers, 2 minutes ago</small></div>
+        <div class="h">Send Priya the revised budget by end of day.<small><i>Cleaned</i>Removed 1 filler, yesterday</small></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Colour</h2>
+    <p>Widths show how much of each we use. Tomato is a sliver, because it only means the microphone is on.</p>
+    <div class="strip">
+      <div style="flex:4;background:#EEE9E6;color:#231C14"><b>Chalk</b>#EEE9E6, the page</div>
+      <div style="flex:2.2;background:#231C14;color:#F4EDDD"><b>Ink</b>#231C14, text</div>
+      <div style="flex:2.6;background:#6B1F2A;color:#F4EDDD"><b>Oxblood</b>#6B1F2A, depth</div>
+      <div style="flex:1.6;background:#FFB98A;color:#231C14"><b>Apricot</b>#FFB98A, changed words</div>
+      <div class="v" style="flex:.55;background:#E9442A;color:#231C14">Tomato #E9442A, mic live</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Type</h2>
+    <div class="spec">Send Priya the revised budget by end of day.</div>
+    <p class="sn">EB Garamond for your words and for titles. Hanken Grotesk for everything you press, at 15 px or larger.</p>
+  </section>
+</main>
+<script>
+(function(){
+  var bar=document.getElementById('bar'),tx=document.getElementById('tx'),out=document.getElementById('out'),wv=document.getElementById('wv');
+  var reduce=matchMedia('(prefers-reduced-motion: reduce)').matches,busy=false,raf=0;
+  function wave(t){var d='M0 14';for(var x=0;x<=160;x+=4){var env=Math.max(0,Math.sin(t/700))*.6+.4;var y=14+Math.sin(x/9+t/110)*7*env*Math.sin(x/38+t/500)+Math.sin(x/4+t/60)*1.5*env;d+=' L'+x+' '+y.toFixed(1)}wv.setAttribute('d',d);raf=requestAnimationFrame(wave)}
+  var P=[['uh',0],['so',0],['the',0],['the',2,'The'],['meeting',1],['is',1],['at',1],['three thirty',2,'3:30'],['on',1],['friday',2,'Friday.']];
+  function S(s){bar.dataset.s=s}
+  function W(f,ms){setTimeout(f,reduce?Math.min(ms,40):ms)}
+  function run(){
+    if(busy)return;busy=true;out.textContent='';
+    tx.innerHTML=P.map(function(p){return '<span class="t">'+p[0]+' </span>'}).join('');
+    var w=tx.children;S('listen');if(!reduce)raf=requestAnimationFrame(wave);
+    W(function(){cancelAnimationFrame(raf);S('clean');
+      W(function(){P.forEach(function(p,i){if(!p[1])w[i].classList.add('cut')});
+        W(function(){P.forEach(function(p,i){if(!p[1])w[i].classList.add('gone')});
+          W(function(){P.forEach(function(p,i){if(p[1]===2){w[i].textContent=p[2]+' ';w[i].classList.add('chg')}});
+            W(function(){P.forEach(function(p,i){w[i].classList.remove('chg')});
+              W(function(){S('done');out.textContent='The meeting is at 3:30 on Friday.';
+                W(function(){S('idle');busy=false},1800)},500)},800)},400)},550)},700)},2600);
+  }
+  bar.addEventListener('click',run);
+  document.getElementById('go').addEventListener('click',run);
+  var sw=document.getElementById('sw');
+  sw.addEventListener('click',function(){sw.setAttribute('aria-checked',sw.getAttribute('aria-checked')==='true'?'false':'true')});
+  var r=document.documentElement,tg=document.querySelectorAll('.tg button');
+  function th(m){if(m==='system')r.removeAttribute('data-theme');else r.setAttribute('data-theme',m);tg.forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.m===m))})}
+  tg.forEach(function(b){b.addEventListener('click',function(){th(b.dataset.m)})});
+  th('light');
+})();
+</script>
+</body>
+</html>

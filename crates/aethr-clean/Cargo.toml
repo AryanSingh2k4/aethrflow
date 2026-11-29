@@ -1,0 +1,11 @@
+[package]
+name = "aethr-clean"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Tier 1 cleanup: optional local LLM pass, always validated by the diff guard."
+
+[dependencies]
+aethr-diffguard = { path = "../aethr-diffguard" }
+serde = { workspace = true }
+thiserror = { workspace = true }

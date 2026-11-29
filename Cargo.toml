@@ -1,0 +1,32 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/aethr-rules",
+  "crates/aethr-core",
+  "crates/aethr-audio",
+  "crates/aethr-asr",
+  "crates/aethr-models",
+  "crates/aethr-diffguard",
+  "crates/aethr-clean",
+  "crates/aethr-licence",
+]
+# src-tauri is a standalone crate (own [workspace]) so `cargo test -p aethr-rules`
+# stays fast and doesn't resolve the Tauri dependency tree.
+
+[workspace.package]
+version = "0.1.7"
+edition = "2021"
+license = "MIT"
+authors = ["Aethr Flow"]
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

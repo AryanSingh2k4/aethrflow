@@ -12,7 +12,7 @@ import {
 } from "@/components/ui";
 import { bridge } from "@/lib/api";
 import { durationLabel, greeting, hotkeyLabel, nf, pttLabel, relTime } from "@/lib/format";
-import type { Dictation, Profile, Settings, Stats } from "@/lib/types";
+import type { Dictation, DictationEvent, Profile, Settings, Stats } from "@/lib/types";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -86,6 +86,10 @@ export function HomeView() {
     latencyMs: number;
   } | null>(null);
   const [trying, setTrying] = React.useState(false);
+  const [stoppingTry, setStoppingTry] = React.useState(false);
+  const tryListener = React.useRef<(() => void) | null>(null);
+  const tryRaw = React.useRef("");
+  const tryActive = React.useRef(false);
   const [setup, setSetup] = React.useState({ whisper: false, words: false });
 
   React.useEffect(() => {
@@ -116,35 +120,132 @@ export function HomeView() {
   }, []);
 
   const tryIt = React.useCallback(async () => {
-    if (trying) return;
-    setTrying(true);
-    try {
-      if (bridge.isTauri) {
-        // Real capture: the bar appears, the pipeline transcribes, and the
-        // newest history entry becomes the preview.
-        await bridge.startDictation();
-        await new Promise((r) => window.setTimeout(r, 4200));
-        await bridge.stopDictation();
-        await new Promise((r) => window.setTimeout(r, 1200));
-        const rows = await bridge.listDictations();
-        const latest = rows[0];
-        if (latest) {
-          setPreview({
-            raw: latest.raw,
-            final: latest.final,
-            latencyMs: latest.latencyMs,
-          });
+    if (tryActive.current) {
+      if (!stoppingTry) {
+        setStoppingTry(true);
+        try {
+          const stopped = await bridge.stopDictation();
+          if (!stopped) {
+            tryActive.current = false;
+            tryListener.current?.();
+            tryListener.current = null;
+            setTrying(false);
+            setStoppingTry(false);
+          }
+        } catch {
+          tryActive.current = false;
+          tryListener.current?.();
+          tryListener.current = null;
+          setTrying(false);
+          setStoppingTry(false);
         }
-      } else {
-        const result = await bridge.testDictation();
-        setPreview(result);
       }
-    } catch {
-      /* the overlay reports the failure; keep this button quiet */
-    } finally {
-      setTrying(false);
+      return;
     }
-  }, [trying]);
+
+    if (!bridge.isTauri) {
+      tryActive.current = true;
+      setTrying(true);
+      try {
+        const result = await bridge.testDictation();
+        if (tryActive.current) setPreview(result);
+      } catch {
+        /* Preview mode has no native error surface. */
+      } finally {
+        tryActive.current = false;
+        setTrying(false);
+      }
+      return;
+    }
+
+    tryActive.current = true;
+    tryRaw.current = "";
+    setTrying(true);
+    setStoppingTry(false);
+    try {
+      const { listen } = await import("@tauri-apps/api/event");
+      const offRaw = await listen<string>("aethr://dictation-raw", (event) => {
+        tryRaw.current = event.payload;
+      });
+      let startAccepted = false;
+      let sawRecording = false;
+      let queuedEvents: DictationEvent[] = [];
+      const consumeEvent = (event: DictationEvent) => {
+        if (!sawRecording) {
+          if (event.phase === "recording") {
+            sawRecording = true;
+            setStoppingTry(false);
+          }
+          return;
+        }
+        if (event.phase === "transcribing" || event.phase === "cleaning") {
+          setStoppingTry(true);
+        }
+        if (event.phase === "done") {
+          setPreview({
+            raw: tryRaw.current,
+            final: event.text ?? "",
+            latencyMs: event.latencyMs ?? 0,
+          });
+          tryActive.current = false;
+          tryListener.current?.();
+          tryListener.current = null;
+          setTrying(false);
+          setStoppingTry(false);
+        } else if (event.phase === "error") {
+          tryActive.current = false;
+          tryListener.current?.();
+          tryListener.current = null;
+          setTrying(false);
+          setStoppingTry(false);
+        } else if (event.phase === "idle") {
+          tryActive.current = false;
+          tryListener.current?.();
+          tryListener.current = null;
+          setTrying(false);
+          setStoppingTry(false);
+        }
+      };
+      const offDictation = await bridge.onDictation((event) => {
+        if (!startAccepted) queuedEvents.push(event);
+        else consumeEvent(event);
+      });
+      tryListener.current = () => {
+        offRaw();
+        offDictation();
+      };
+      if (!tryActive.current) {
+        tryListener.current();
+        tryListener.current = null;
+        return;
+      }
+      const started = await bridge.startDictation();
+      if (!started) {
+        tryActive.current = false;
+        tryListener.current?.();
+        tryListener.current = null;
+        setTrying(false);
+        setStoppingTry(false);
+        return;
+      }
+      startAccepted = true;
+      for (const event of queuedEvents) consumeEvent(event);
+      queuedEvents = [];
+    } catch {
+      tryActive.current = false;
+      tryListener.current?.();
+      tryListener.current = null;
+      setTrying(false);
+      setStoppingTry(false);
+    }
+  }, [stoppingTry]);
+
+  React.useEffect(() => () => {
+    const wasActive = tryActive.current;
+    tryActive.current = false;
+    tryListener.current?.();
+    if (wasActive && bridge.isTauri) void bridge.stopDictation().catch(() => {});
+  }, []);
 
   const profileLabel = React.useCallback(
     (id: Dictation["profile"]) =>
@@ -249,7 +350,7 @@ export function HomeView() {
         type="button"
         className="home-try"
         onClick={() => void tryIt()}
-        disabled={trying}
+        disabled={stoppingTry || (trying && !bridge.isTauri)}
       >
         <span className="home-try__quote">
           {trying
@@ -277,6 +378,17 @@ export function HomeView() {
           </span>
         </span>
       </button>
+
+      {preview && (
+        <div className="home-preview" aria-live="polite">
+          <div className="home-preview__head">
+            <span>Latest take</span>
+            <span>{preview.latencyMs} ms</span>
+          </div>
+          {preview.raw && <p className="home-preview__raw">{preview.raw}</p>}
+          <p className="home-preview__final">{preview.final}</p>
+        </div>
+      )}
 
       {/* ---- figures, one quiet line ---- */}
       <div className="home-figures">

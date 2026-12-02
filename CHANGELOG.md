@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.8 — standard window controls, and a real quit
+
+### Changed
+
+- **Window controls back where they belong:** minimise, maximise and close at the
+  far right in the usual order. Close hides to the tray, which is what the tray
+  menu expects.
+- **New quit button** beside the theme toggle: it terminates the app and removes
+  it from the notification area.
+
 ## 0.1.7 — Home, reworked
 
 ### Changed

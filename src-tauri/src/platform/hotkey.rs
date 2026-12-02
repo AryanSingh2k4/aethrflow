@@ -15,8 +15,8 @@ use std::sync::mpsc::Sender;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HotkeyEvent {
     Toggle,
-    PushDown,
-    PushUp,
+    PushDown(std::time::Instant),
+    PushUp(std::time::Instant),
     RegistrationFailed(String),
 }
 
@@ -44,6 +44,7 @@ pub fn configure_ptt(vk: u32, enabled: bool) {
 #[cfg(target_os = "windows")]
 mod imp {
     use super::*;
+    use std::sync::OnceLock;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::sync::Arc;
 
@@ -55,7 +56,6 @@ mod imp {
 
     struct HookCtx {
         tx: Sender<HotkeyEvent>,
-        holding: AtomicBool,
     }
 
     /// One hook exists per process, and the hook procedure is a bare `extern fn`
@@ -63,17 +63,28 @@ mod imp {
     static mut HOOK_CTX: Option<Arc<HookCtx>> = None;
     static PTT_VK: AtomicU32 = AtomicU32::new(0xA3); // Right Ctrl
     static PTT_ENABLED: AtomicBool = AtomicBool::new(false);
+    static PTT_HOLDING: AtomicBool = AtomicBool::new(false);
+    static PTT_TX: OnceLock<Sender<HotkeyEvent>> = OnceLock::new();
 
     pub(super) fn configure(vk: u32, enabled: bool) {
+        // If settings change while the trigger key is held, synthesize its
+        // release before changing modes. Otherwise the next press can be
+        // mistaken for auto-repeat and the gesture state remains stuck.
+        PTT_ENABLED.store(false, Ordering::SeqCst);
+        if PTT_HOLDING.swap(false, Ordering::SeqCst) {
+            if let Some(tx) = PTT_TX.get() {
+                let _ = tx.send(HotkeyEvent::PushUp(std::time::Instant::now()));
+            }
+        }
         PTT_VK.store(vk, Ordering::SeqCst);
         PTT_ENABLED.store(enabled, Ordering::SeqCst);
     }
 
     pub fn spawn_ptt(tx: Sender<HotkeyEvent>) {
         let report = tx.clone();
+        let _ = PTT_TX.set(tx.clone());
         let ctx = Arc::new(HookCtx {
             tx,
-            holding: AtomicBool::new(false),
         });
 
         std::thread::spawn(move || unsafe {
@@ -139,10 +150,14 @@ mod imp {
 
             // Ignore auto-repeat: only edge transitions matter, and a missed
             // key-up must not wedge the app in "recording".
-            if down && !ctx.holding.swap(true, Ordering::SeqCst) {
-                let _ = ctx.tx.send(HotkeyEvent::PushDown);
-            } else if up && ctx.holding.swap(false, Ordering::SeqCst) {
-                let _ = ctx.tx.send(HotkeyEvent::PushUp);
+            if down && !PTT_HOLDING.swap(true, Ordering::SeqCst) {
+                let _ = ctx
+                    .tx
+                    .send(HotkeyEvent::PushDown(std::time::Instant::now()));
+            } else if up && PTT_HOLDING.swap(false, Ordering::SeqCst) {
+                let _ = ctx
+                    .tx
+                    .send(HotkeyEvent::PushUp(std::time::Instant::now()));
             }
 
             // Caps Lock is a trigger here, not a modifier. Swallow it so the

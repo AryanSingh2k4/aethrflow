@@ -250,14 +250,19 @@ export const bridge = {
   },
 
   /* ---- dictation runtime ---- */
-  async startDictation(): Promise<void> {
-    if (!isTauri) return;
-    return invoke("start_dictation");
+  async startDictation(): Promise<boolean> {
+    if (!isTauri) return false;
+    return invoke<boolean>("start_dictation");
   },
 
-  async stopDictation(): Promise<void> {
-    if (!isTauri) return;
-    return invoke("stop_dictation");
+  async stopDictation(): Promise<boolean> {
+    if (!isTauri) return false;
+    return invoke<boolean>("stop_dictation");
+  },
+
+  async cancelDictation(): Promise<boolean> {
+    if (!isTauri) return false;
+    return invoke<boolean>("cancel_dictation");
   },
 
   async isRecording(): Promise<boolean> {

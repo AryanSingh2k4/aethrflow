@@ -1,28 +1,46 @@
-# dependencies
+# ---------- dependencies ----------
 node_modules/
+
+# ---------- build output ----------
 dist/
 dist-ssr/
+coverage/
+*.tsbuildinfo
+*.map
 
-# rust
+# ---------- rust ----------
 target/
 **/target/
 *.pdb
+*.dSYM/
 
-# tauri
+# ---------- tauri ----------
 src-tauri/gen/
 src-tauri/icons/android/
 src-tauri/icons/ios/
 
-# editors / os
+# ---------- local tooling ----------
+.claude/
+.cursor/
+.windsurf/
+.history/
+*.log
+.monitor-snapshot.tsv
+
+# ---------- editors / os ----------
 .vscode/*
 !.vscode/extensions.json
 .idea/
 .DS_Store
 Thumbs.db
+desktop.ini
 
-# local
+# ---------- local config ----------
 *.local
 .env
 .env.*
 !.env.example
-.monitor-snapshot.tsv
+
+# ---------- archives dropped in by hand ----------
+*.zip
+*.7z

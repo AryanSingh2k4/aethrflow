@@ -12,6 +12,7 @@ mod state;
 mod trigger;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::{
     menu::{Menu, MenuItem},
@@ -27,6 +28,7 @@ use aethr_core::settings::{Settings, TriggerMode};
 
 /// Owns the live toggle registration so the hotkey can change without restart.
 pub struct Hotkeys(pub Arc<hotkeys::HotkeyController>);
+pub struct OverlayVisibility(pub AtomicBool);
 
 /// Read settings and make the two listeners match them.
 ///
@@ -69,9 +71,13 @@ pub fn apply_hotkeys(app: &tauri::AppHandle) {
 }
 
 pub fn run() {
+    let overlay_visible = !state::persist::data_dir()
+        .join("overlay-hidden")
+        .exists();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(Shared::new(AppState::load()))
+        .manage(OverlayVisibility(AtomicBool::new(overlay_visible)))
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
             commands::save_settings,
@@ -97,6 +103,7 @@ pub fn run() {
             commands::open_url,
             commands::quit_app,
             commands::set_overlay_visible,
+            commands::cancel_dictation,
             commands::complete_onboarding,
             commands::inject_text,
             commands::start_dictation,
@@ -118,7 +125,10 @@ pub fn run() {
                 pipeline::build_cleaner(),
             ));
 
-            position_overlay(app.handle());
+            position_overlay(app.handle(), "idle");
+            if app.state::<OverlayVisibility>().0.load(Ordering::SeqCst) {
+                reveal_overlay(app.handle(), "idle");
+            }
             build_tray(app.handle())?;
             start_hotkeys(app.handle());
 
@@ -148,22 +158,138 @@ pub fn run() {
 }
 
 /// Bottom-centre, slightly above the taskbar, on the monitor the user is on.
-fn position_overlay(app: &tauri::AppHandle) {
+pub(crate) fn reveal_overlay(app: &tauri::AppHandle, phase: &str) {
+    app.state::<OverlayVisibility>()
+        .0
+        .store(true, Ordering::SeqCst);
+    let _ = std::fs::remove_file(state::persist::data_dir().join("overlay-hidden"));
+    position_overlay(app, phase);
+    if let Some(win) = app.get_webview_window("overlay") {
+        let _ = win.set_focusable(false);
+        let _ = win.show();
+    }
+}
+
+pub(crate) fn maybe_reveal_overlay(app: &tauri::AppHandle, phase: &str) {
+    position_overlay(app, phase);
+    if app.state::<OverlayVisibility>().0.load(Ordering::SeqCst) {
+        if let Some(win) = app.get_webview_window("overlay") {
+            let _ = win.set_focusable(false);
+            let _ = win.show();
+        }
+    }
+}
+
+pub(crate) fn resize_overlay(app: &tauri::AppHandle, phase: &str) {
+    position_overlay(app, phase);
+}
+
+fn position_overlay(app: &tauri::AppHandle, phase: &str) {
     let Some(win) = app.get_webview_window("overlay") else {
         return;
     };
-    let Ok(Some(monitor)) = win.current_monitor() else {
+    let Some(work) = platform::context::foreground_work_area() else {
+        // Avoid moving it to an unrelated display if Windows cannot identify
+        // the foreground application's monitor.
         return;
     };
-    let size = win
-        .outer_size()
-        .unwrap_or(tauri::PhysicalSize::new(360, 84));
-    let m_pos = monitor.position();
-    let m_size = monitor.size();
+    let logical = overlay_size(phase);
+    let scale = win
+        .monitor_from_point(
+            (work.left as f64 + work.right as f64) / 2.0,
+            (work.top as f64 + work.bottom as f64) / 2.0,
+        )
+        .ok()
+        .flatten()
+        .map(|monitor| monitor.scale_factor())
+        .unwrap_or_else(|| win.scale_factor().unwrap_or(1.0));
+    let size = tauri::PhysicalSize::new(
+        (logical.0 * scale).round().max(1.0) as u32,
+        (logical.1 * scale).round().max(1.0) as u32,
+    );
+    let _ = win.set_size(size);
+    let actual = win.outer_size().unwrap_or(size);
+    let position = overlay_position(work, (actual.width, actual.height), scale);
+    let _ = win.set_position(tauri::PhysicalPosition::new(position.0, position.1));
+}
 
-    let x = m_pos.x + (m_size.width as i32 - size.width as i32) / 2;
-    let y = m_pos.y + m_size.height as i32 - size.height as i32 - 10;
-    let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+fn overlay_size(phase: &str) -> (f64, f64) {
+    match phase {
+        "idle" => (76.0, 22.0),
+        "recording" => (156.0, 36.0),
+        _ => (250.0, 36.0),
+    }
+}
+
+fn overlay_position(
+    work: platform::context::WorkArea,
+    size: (u32, u32),
+    scale: f64,
+) -> (i32, i32) {
+    let gap = (12.0 * scale).round() as i64;
+    let left = work.left as i64;
+    let top = work.top as i64;
+    let right = work.right as i64;
+    let bottom = work.bottom as i64;
+    let width = size.0 as i64;
+    let height = size.1 as i64;
+    let x = ((left + right - width) / 2).clamp(left, (right - width).max(left));
+    let y = (bottom - height - gap).clamp(top, (bottom - height).max(top));
+    (x as i32, y as i32)
+}
+
+#[cfg(test)]
+mod overlay_placement_tests {
+    use super::{overlay_position, platform::context::WorkArea};
+
+    #[test]
+    fn centers_above_work_area_with_negative_monitor_origin_and_dpi_gap() {
+        let position = overlay_position(
+            WorkArea {
+                left: -1920,
+                top: -200,
+                right: 0,
+                bottom: 880,
+            },
+            (375, 54),
+            1.5,
+        );
+        assert_eq!(position, (-1147, 808));
+        assert_eq!(880 - (position.1 + 54), 18);
+    }
+
+    #[test]
+    fn centers_inside_work_area_regardless_of_docked_taskbar_edge() {
+        // Windows rcWork has already removed a taskbar docked to each edge.
+        let cases = [
+            (WorkArea { left: 0, top: 0, right: 1920, bottom: 1040 }, (835, 992)),
+            (WorkArea { left: 0, top: 40, right: 1920, bottom: 1080 }, (835, 1032)),
+            (WorkArea { left: 80, top: 0, right: 1920, bottom: 1080 }, (875, 1032)),
+            (WorkArea { left: 0, top: 0, right: 1840, bottom: 1080 }, (795, 1032)),
+        ];
+        for (work, expected) in cases {
+            let position = overlay_position(work, (250, 36), 1.0);
+            assert_eq!(position, expected);
+            assert_eq!(work.bottom - (position.1 + 36), 12);
+        }
+    }
+
+    #[test]
+    fn clamps_when_the_window_is_larger_than_a_small_work_area() {
+        assert_eq!(
+            overlay_position(
+                WorkArea {
+                    left: -20,
+                    top: -10,
+                    right: 80,
+                    bottom: 30,
+                },
+                (250, 36),
+                1.0,
+            ),
+            (-20, -10)
+        );
+    }
 }
 
 fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
@@ -184,9 +310,11 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
                 }
             }
             "bar" => {
-                if let Some(win) = app.get_webview_window("overlay") {
-                    let _ = win.show();
-                    let _ = win.set_focus();
+                if app.get_webview_window("overlay").is_some() {
+                    app.state::<OverlayVisibility>()
+                        .0
+                        .store(true, Ordering::SeqCst);
+                    reveal_overlay(app, "idle");
                     let _ = app.emit("aethr://overlay-shown", ());
                 }
             }
@@ -230,17 +358,60 @@ fn start_hotkeys(app: &tauri::AppHandle) {
     let handle = app.clone();
     std::thread::spawn(move || {
         let mut trigger = trigger::Trigger::new();
+        let mut discard_push_downs_through: Option<std::time::Instant> = None;
         while let Ok(event) = rx.recv() {
+            let event_started = std::time::Instant::now();
             match event {
                 HotkeyEvent::Toggle => pipeline::toggle(&handle),
-                HotkeyEvent::PushDown => trigger.down(&handle),
-                HotkeyEvent::PushUp => trigger.up(&handle),
+                HotkeyEvent::PushDown(at) => {
+                    // Preserve ordinary quick taps even when the OS hook gets
+                    // ahead of this consumer. Drop only downs timestamped
+                    // before a preceding slow lifecycle handler completed.
+                    if !discard_queued_push_down(at, discard_push_downs_through) {
+                        trigger.down(&handle, at);
+                    }
+                }
+                HotkeyEvent::PushUp(at) => trigger.up(&handle, at),
                 HotkeyEvent::RegistrationFailed(message) => {
                     let _ = handle.emit("aethr://hotkey-error", message);
                 }
+            }
+            if event_started.elapsed() >= std::time::Duration::from_millis(50) {
+                discard_push_downs_through = Some(std::time::Instant::now());
             }
         }
     });
 
     apply_hotkeys(app);
+}
+
+fn discard_queued_push_down(
+    event_at: std::time::Instant,
+    discard_through: Option<std::time::Instant>,
+) -> bool {
+    discard_through.is_some_and(|until| event_at <= until)
+}
+
+#[cfg(test)]
+mod hotkey_queue_tests {
+    use super::discard_queued_push_down;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn ordinary_quick_down_survives_os_hook_beating_consumer() {
+        let down = Instant::now();
+        // Physical key state is intentionally irrelevant: an ordinary tap may
+        // be released before the receiver thread wakes up.
+        assert!(!discard_queued_push_down(down, None));
+    }
+
+    #[test]
+    fn down_queued_during_busy_handler_is_discarded_but_later_tap_is_kept() {
+        let busy_started = Instant::now();
+        let during_busy = busy_started + Duration::from_millis(10);
+        let after_busy = busy_started + Duration::from_millis(60);
+        let completed = busy_started + Duration::from_millis(50);
+        assert!(discard_queued_push_down(during_busy, Some(completed)));
+        assert!(!discard_queued_push_down(after_busy, Some(completed)));
+    }
 }

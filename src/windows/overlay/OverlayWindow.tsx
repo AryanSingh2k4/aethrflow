@@ -7,7 +7,14 @@ import { bridge } from "@/lib/api";
 import { hotkeyLabel, pttLabel } from "@/lib/format";
 import type { Hotkey } from "@/lib/types";
 
-type Phase = "idle" | "listening" | "cleaning" | "done" | "blocked";
+type Phase =
+  | "idle"
+  | "listening"
+  | "transcribing"
+  | "formatting"
+  | "cleaning"
+  | "done"
+  | "blocked";
 
 interface Token {
   text: string;
@@ -16,14 +23,26 @@ interface Token {
   gone: boolean;
 }
 
-const BAR_COUNT = 22;
+const BAR_COUNT = 16;
 
 const WIDTH: Record<Phase, number> = {
-  idle: 250,
-  listening: 320,
-  cleaning: 380,
-  done: 340,
-  blocked: 420,
+  idle: 76,
+  listening: 156,
+  transcribing: 250,
+  formatting: 250,
+  cleaning: 250,
+  done: 250,
+  blocked: 250,
+};
+
+const HEIGHT: Record<Phase, number> = {
+  idle: 22,
+  listening: 36,
+  transcribing: 36,
+  formatting: 36,
+  cleaning: 36,
+  done: 36,
+  blocked: 36,
 };
 
 const PREVIEW_RAW = "um so the the meeting is at three thirty on friday";
@@ -65,6 +84,7 @@ export function OverlayWindow() {
   const [pttKey, setPttKey] = React.useState("CapsLock");
 
   const timers = React.useRef<number[]>([]);
+  const actionPending = React.useRef(false);
 
   const clearTimers = React.useCallback(() => {
     timers.current.forEach((t) => window.clearTimeout(t));
@@ -74,14 +94,68 @@ export function OverlayWindow() {
   const at = React.useCallback((ms: number, fn: () => void) => {
     timers.current.push(window.setTimeout(fn, ms));
   }, []);
+  const playRef = React.useRef<(raw: string, cleaned: string) => void>(() => {});
 
-  const hide = React.useCallback(() => {
+  const start = React.useCallback(async () => {
+    if (actionPending.current) return;
     if (!bridge.isTauri) {
+      setLevels(Array.from({ length: BAR_COUNT }, () => 0));
+      setPhase("listening");
+      return;
+    }
+    actionPending.current = true;
+    try {
+      const started = await bridge.startDictation();
+      if (!started) setPhase("idle");
+    } catch {
+      setPhase("idle");
+    } finally {
+      actionPending.current = false;
+    }
+  }, []);
+
+  const stop = React.useCallback(async () => {
+    if (actionPending.current) return;
+    if (!bridge.isTauri) {
+      clearTimers();
+      setPhase("transcribing");
+      at(650, () => setPhase("formatting"));
+      at(1100, () => playRef.current(PREVIEW_RAW, PREVIEW_FINAL));
+      return;
+    }
+    actionPending.current = true;
+    try {
+      const stopped = await bridge.stopDictation();
+      setPhase(stopped ? "transcribing" : "idle");
+    } catch {
+      setPhase("idle");
+    } finally {
+      actionPending.current = false;
+    }
+  }, [at, clearTimers]);
+
+  const cancel = React.useCallback(async () => {
+    if (actionPending.current) return;
+    if (!bridge.isTauri) {
+      clearTimers();
       setPhase("idle");
       return;
     }
-    void bridge.hideOverlay();
-  }, []);
+    actionPending.current = true;
+    try {
+      const cancelled = await bridge.cancelDictation();
+      if (cancelled) setPhase("idle");
+    } catch {
+      /* Keep the live state if cancellation is not accepted. */
+    } finally {
+      actionPending.current = false;
+    }
+  }, [clearTimers]);
+
+  const mainAction = React.useCallback(() => {
+    if (phase === "idle") void start();
+    else if (phase === "listening") void stop();
+  }, [phase, start, stop]);
 
   const pushLevel = React.useCallback((value: number) => {
     setLevels((prev) => {
@@ -149,11 +223,11 @@ export function OverlayWindow() {
       at(2060, () => setSettled(true));
       at(3900, () => {
         setPhase("idle");
-        hide();
       });
     },
-    [at, clearTimers, hide]
+    [at, clearTimers]
   );
+  playRef.current = play;
 
   /* ---- pipeline events ---- */
   React.useEffect(() => {
@@ -180,13 +254,24 @@ export function OverlayWindow() {
           case "done":
             play(rawRef.current, event.text ?? "");
             break;
+          case "transcribing":
+            clearTimers();
+            setPhase("transcribing");
+            break;
+          case "cleaning":
+            setPhase("formatting");
+            break;
           case "error":
             setPhase("blocked");
             setMessage(event.message ?? "Something went wrong.");
             at(3800, () => {
               setPhase("idle");
-              hide();
             });
+            break;
+          case "idle":
+            clearTimers();
+            setMessage("");
+            setPhase("idle");
             break;
           default:
             break;
@@ -206,7 +291,7 @@ export function OverlayWindow() {
       offRaw?.();
       offSettings?.();
     };
-  }, [at, clearTimers, hide, play, readSettings]);
+  }, [at, clearTimers, play, readSettings]);
 
   const rawRef = React.useRef<string>("");
 
@@ -226,33 +311,47 @@ export function OverlayWindow() {
       <div className="ov-stack">
         <div
           className="ov-bar"
-          style={{ width: WIDTH[phase] }}
+          style={{ width: WIDTH[phase], height: HEIGHT[phase] }}
+          data-phase={phase}
+          role="group"
+          aria-label={`Aethr voice bar. ${verb} ${activeKey} to dictate.`}
+          tabIndex={0}
+          onClick={mainAction}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && phase === "listening") {
+              event.preventDefault();
+              event.stopPropagation();
+              void cancel();
+            } else if (
+              (event.key === "Enter" || event.key === " ") &&
+              event.target === event.currentTarget &&
+              (phase === "idle" || phase === "listening")
+            ) {
+              event.preventDefault();
+              mainAction();
+            }
+          }}
           onMouseEnter={() => setHover(true)}
           onMouseLeave={() => setHover(false)}
         >
           {phase === "idle" && (
             <>
               <span className="ov-dot" />
-              <span className="ov-hint">
-                <strong>{verb}</strong>{" "}
-                <span style={{ color: "var(--on-bar)", fontWeight: 560 }}>
-                  {activeKey}
-                </span>
+              <span className="ov-hint" title={`${verb} ${activeKey}`}>
+                Aethr
               </span>
-              <span style={{ flex: 1 }} />
               {hover && (
-                <>
-                  <button
-                    className="ov-ctl"
-                    title="Start dictation"
-                    onClick={() => void bridge.startDictation()}
-                  >
-                    <Mic />
-                  </button>
-                  <button className="ov-ctl" title="Close" onClick={hide}>
-                    <X />
-                  </button>
-                </>
+                <button
+                  className="ov-ctl"
+                  title={`Start dictation (${activeKey})`}
+                  aria-label={`Start dictation with ${activeKey}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void start();
+                  }}
+                >
+                  <Mic />
+                </button>
               )}
             </>
           )}
@@ -273,18 +372,42 @@ export function OverlayWindow() {
                 <>
                   <button
                     className="ov-ctl"
-                    title="Stop"
-                    onClick={() => void bridge.stopDictation()}
+                    title="Stop and transcribe"
+                    aria-label="Stop and transcribe"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void stop();
+                    }}
                   >
                     <Square />
                   </button>
-                  <button className="ov-ctl" title="Close" onClick={hide}>
+                  <button
+                    className="ov-ctl"
+                    title="Cancel dictation"
+                    aria-label="Cancel dictation"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void cancel();
+                    }}
+                  >
                     <X />
                   </button>
                 </>
               ) : (
                 <span className="ov-key">{activeKey}</span>
               )}
+            </>
+          )}
+
+          {(phase === "transcribing" || phase === "formatting") && (
+            <>
+              <span className="ov-dot" data-live="true" />
+              <span className="ov-status">
+                {phase === "transcribing" ? "Transcribing" : "Tidying up"}
+                <span className="ov-status__dots" aria-hidden>
+                  …
+                </span>
+              </span>
             </>
           )}
 
@@ -310,7 +433,7 @@ export function OverlayWindow() {
                   <path d="M3.5 10.5l4.5 4.5 8.5-10" />
                 </svg>
               </span>
-              <div className="ov-final">
+              <div className="ov-final" title={final} aria-label={final}>
                 {finalWords.map((word, i) => (
                   <span
                     key={`${word}-${i}`}
@@ -327,8 +450,19 @@ export function OverlayWindow() {
           {phase === "blocked" && (
             <>
               <span className="ov-dot" />
-              <span className="ov-blocked">{message}</span>
-              <button className="ov-ctl" title="Close" onClick={hide}>
+              <span className="ov-blocked" title={message}>
+                {message}
+              </span>
+              <button
+                className="ov-ctl"
+                title="Dismiss"
+                aria-label="Dismiss error"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  clearTimers();
+                  setPhase("idle");
+                }}
+              >
                 <X />
               </button>
             </>

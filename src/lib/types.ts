@@ -169,7 +169,7 @@ export interface ModelProgress {
 
 /** Payload of `aethr://dictation`, emitted by the Rust pipeline. */
 export interface DictationEvent {
-  phase: "recording" | "transcribing" | "cleaning" | "done" | "error";
+  phase: "idle" | "recording" | "transcribing" | "cleaning" | "done" | "error";
   profile?: ProfileId;
   app?: string;
   text?: string;

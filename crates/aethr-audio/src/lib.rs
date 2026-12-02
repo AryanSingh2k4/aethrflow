@@ -180,6 +180,10 @@ fn device_id(index: usize, name: &str) -> String {
     format!("{index}::{name}")
 }
 
+fn device_name_from_id(id: &str) -> &str {
+    id.split_once("::").map(|(_, name)| name).unwrap_or(id)
+}
+
 /// Resamples `input` from `from` Hz to `to` Hz by linear interpolation.
 ///
 /// The output length is `round(input.len() * to / from)` (0 for empty input).
@@ -827,6 +831,8 @@ fn find_device(host: &cpal::Host, id: &str) -> Result<cpal::Device, AudioError> 
     let devices = host
         .input_devices()
         .map_err(|e| AudioError::OpenFailed(e.to_string()))?;
+    let requested_name = device_name_from_id(id);
+    let mut same_name_fallback = None;
 
     for (index, device) in devices.enumerate() {
         let name = device
@@ -835,9 +841,15 @@ fn find_device(host: &cpal::Host, id: &str) -> Result<cpal::Device, AudioError> 
         if device_id(index, &name) == id || name == id {
             return Ok(device);
         }
+        // Enumeration indexes can change after another device is plugged in.
+        // Prefer an exact ID, but recover the selected name when only its
+        // index changed. Duplicate names remain best-effort in that case.
+        if name == requested_name && same_name_fallback.is_none() {
+            same_name_fallback = Some(device);
+        }
     }
 
-    Err(AudioError::DeviceNotFound(id.to_owned()))
+    same_name_fallback.ok_or_else(|| AudioError::DeviceNotFound(id.to_owned()))
 }
 
 /// Builds a typed input stream whose callback downmixes to mono into `buffer`.
@@ -943,6 +955,12 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn device_id_keeps_name_as_fallback_when_enumeration_index_changes() {
+        assert_eq!(device_name_from_id("1::Microphone Array"), "Microphone Array");
+        assert_eq!(device_name_from_id("Microphone Array"), "Microphone Array");
+    }
 
     // -- resampling ---------------------------------------------------------
 

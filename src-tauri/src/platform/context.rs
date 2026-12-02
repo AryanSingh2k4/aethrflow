@@ -29,9 +29,33 @@ pub fn foreground_is_elevated() -> bool {
     }
 }
 
+/// Work area of the monitor containing the foreground application window.
+/// Coordinates are physical screen pixels and may be negative.
+pub fn foreground_work_area() -> Option<WorkArea> {
+    #[cfg(target_os = "windows")]
+    {
+        imp::foreground_work_area()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        None
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorkArea {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
 #[cfg(target_os = "windows")]
 mod imp {
     use windows::Win32::Foundation::{CloseHandle, HWND};
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
     use windows::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
         PROCESS_QUERY_LIMITED_INFORMATION,
@@ -69,6 +93,32 @@ mod imp {
                 return None;
             }
             Some(String::from_utf16_lossy(&buf[..len as usize]))
+        }
+    }
+
+    pub fn foreground_work_area() -> Option<super::WorkArea> {
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd.0.is_null() {
+                return None;
+            }
+            let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            if monitor.0.is_null() {
+                return None;
+            }
+            let mut info = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+                return None;
+            }
+            Some(super::WorkArea {
+                left: info.rcWork.left,
+                top: info.rcWork.top,
+                right: info.rcWork.right,
+                bottom: info.rcWork.bottom,
+            })
         }
     }
 

@@ -341,14 +341,17 @@ pub fn get_context(state: State<'_, Shared>) -> ForegroundContext {
 
 #[tauri::command]
 pub fn start_dictation(app: tauri::AppHandle) -> bool {
-    crate::pipeline::start(&app);
-    true
+    crate::pipeline::start(&app)
 }
 
 #[tauri::command]
 pub fn stop_dictation(app: tauri::AppHandle) -> bool {
-    crate::pipeline::stop(&app);
-    true
+    crate::pipeline::stop(&app)
+}
+
+#[tauri::command]
+pub fn cancel_dictation(app: tauri::AppHandle) -> bool {
+    crate::pipeline::cancel(&app)
 }
 
 #[tauri::command]
@@ -589,12 +592,20 @@ pub fn quit_app(app: tauri::AppHandle) {
 
 #[tauri::command]
 pub fn set_overlay_visible(app: tauri::AppHandle, visible: bool) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("overlay") {
-        if visible {
-            let _ = win.show();
-        } else {
-            let _ = win.hide();
-        }
+    use tauri::Manager;
+    app.state::<crate::OverlayVisibility>()
+        .0
+        .store(visible, std::sync::atomic::Ordering::SeqCst);
+    if visible {
+        crate::reveal_overlay(&app, "idle");
+        let _ = app.emit("aethr://overlay-shown", ());
+    } else if let Some(win) = app.get_webview_window("overlay") {
+        let marker = crate::state::persist::data_dir().join("overlay-hidden");
+        let _ = std::fs::write(marker, b"1");
+        let _ = win.hide();
+    } else {
+        let marker = crate::state::persist::data_dir().join("overlay-hidden");
+        let _ = std::fs::write(marker, b"1");
     }
     Ok(())
 }

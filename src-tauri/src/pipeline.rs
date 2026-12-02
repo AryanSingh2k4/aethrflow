@@ -87,12 +87,17 @@ fn ensure_sapi_script() -> Result<PathBuf, String> {
 
 pub struct Recorder {
     inner: Arc<Mutex<Pipeline>>,
+    /// Serializes lifecycle transitions through the terminal overlay event.
+    /// `try_lock` makes a start during finalization reject immediately rather
+    /// than unexpectedly starting after the previous take has completed.
+    lifecycle: Mutex<()>,
 }
 
 impl Recorder {
     pub fn new(engine: Box<dyn Engine>, cleaner: Box<dyn aethr_clean::Cleaner>) -> Self {
         Self {
             inner: Arc::new(Mutex::new(Pipeline::new(engine, cleaner))),
+            lifecycle: Mutex::new(()),
         }
     }
 
@@ -114,7 +119,6 @@ impl Recorder {
 
 pub struct Pipeline {
     capture: Option<Capture>,
-    mic_id: String,
     engine: Box<dyn Engine>,
     cleaner: Box<dyn aethr_clean::Cleaner>,
     started_at: Option<Instant>,
@@ -143,7 +147,6 @@ impl Pipeline {
     pub fn new(engine: Box<dyn Engine>, cleaner: Box<dyn aethr_clean::Cleaner>) -> Self {
         Self {
             capture: None,
-            mic_id: String::new(),
             engine,
             cleaner,
             started_at: None,
@@ -178,17 +181,14 @@ impl Pipeline {
         if self.started_at.is_some() {
             return Ok(());
         }
-        // Honour the device the user picked. Reopening is cheap and only
-        // happens when the selection actually changed.
-        if self.capture.is_none() || self.mic_id != mic_id {
-            let capture = if mic_id.is_empty() {
-                Capture::new()
-            } else {
-                Capture::with_device(mic_id)
-            };
-            self.capture = Some(capture.map_err(|e| e.to_string())?);
-            self.mic_id = mic_id.to_string();
-        }
+        // Re-resolve the chosen endpoint for every take. Windows can change
+        // its default or invalidate a CPAL stream after a device reconnect.
+        let capture = if mic_id.is_empty() {
+            Capture::new()
+        } else {
+            Capture::with_device(mic_id)
+        };
+        self.capture = Some(capture.map_err(|e| e.to_string())?);
         self.capture
             .as_mut()
             .expect("capture initialised above")
@@ -597,22 +597,34 @@ struct OverlayEvent<'a> {
 }
 
 fn overlay(app: &AppHandle, ev: OverlayEvent<'_>) {
+    crate::resize_overlay(app, ev.phase);
     let _ = app.emit("aethr://dictation", ev);
 }
 
-fn show_bar(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window("overlay") {
-        let _ = win.show();
-    }
+fn show_bar(app: &AppHandle, phase: &str) {
+    crate::maybe_reveal_overlay(app, phase);
 }
 
 /* ------------------------------------------------------------------ */
 /* Commands used by the hotkey loop and by the UI                      */
 /* ------------------------------------------------------------------ */
 
-pub fn start(app: &AppHandle) {
+pub fn start(app: &AppHandle) -> bool {
     let rec = app.state::<Recorder>();
+    let Ok(_lifecycle) = rec.lifecycle.try_lock() else {
+        return false;
+    };
     let recorder = rec.shared();
+
+    // An already active take belongs to its original caller. Reject a duplicate
+    // start so a PTT tap cannot later cancel a toggle/UI recording.
+    if recorder
+        .lock()
+        .map(|guard| guard.is_recording())
+        .unwrap_or(false)
+    {
+        return false;
+    }
 
     let ctx = crate::platform::context::foreground_exe();
     let profile = ctx
@@ -630,7 +642,7 @@ pub fn start(app: &AppHandle) {
         .unwrap_or_else(|| "Unknown".into());
 
     if crate::platform::context::foreground_is_elevated() {
-        show_bar(app);
+        show_bar(app, "error");
         overlay(
             app,
             OverlayEvent {
@@ -644,12 +656,12 @@ pub fn start(app: &AppHandle) {
                 elevated: Some(true),
             },
         );
-        return;
+        return false;
     }
 
     let mut guard = match recorder.lock() {
         Ok(g) => g,
-        Err(_) => return,
+        Err(_) => return false,
     };
 
     let mic_id = app
@@ -659,7 +671,7 @@ pub fn start(app: &AppHandle) {
         .unwrap_or_default();
 
     if let Err(err) = guard.begin(profile, app_name.clone(), &mic_id, app) {
-        show_bar(app);
+        show_bar(app, "error");
         overlay(
             app,
             OverlayEvent {
@@ -673,10 +685,10 @@ pub fn start(app: &AppHandle) {
                 elevated: None,
             },
         );
-        return;
+        return false;
     }
 
-    show_bar(app);
+    show_bar(app, "recording");
     overlay(
         app,
         OverlayEvent {
@@ -690,11 +702,15 @@ pub fn start(app: &AppHandle) {
             elevated: None,
         },
     );
+    true
 }
 
-pub fn stop(app: &AppHandle) {
+pub fn stop(app: &AppHandle) -> bool {
 
     let rec = app.state::<Recorder>();
+    let Ok(_lifecycle) = rec.lifecycle.try_lock() else {
+        return false;
+    };
     let shared = rec.shared();
 
     // Push-to-talk can deliver a key-up without a matching key-down (the
@@ -704,7 +720,7 @@ pub fn stop(app: &AppHandle) {
         let guard = shared.lock();
         let recording = guard.map(|g| g.is_recording()).unwrap_or(false);
         if !recording {
-            return;
+            return false;
         }
     }
 
@@ -768,7 +784,7 @@ pub fn stop(app: &AppHandle) {
                         elevated: None,
                     },
                 );
-                return;
+                return true;
             }
 
             overlay(
@@ -805,7 +821,7 @@ pub fn stop(app: &AppHandle) {
                             elevated: None,
                         },
                     );
-                    return;
+                    return true;
                 }
             }
 
@@ -864,13 +880,24 @@ pub fn stop(app: &AppHandle) {
             },
         ),
     }
+    true
 }
 
-pub fn cancel(app: &AppHandle) {
+pub fn cancel(app: &AppHandle) -> bool {
     let rec = app.state::<Recorder>();
+    let Ok(_lifecycle) = rec.lifecycle.try_lock() else {
+        return false;
+    };
     let shared = rec.shared();
-    if let Ok(mut guard) = shared.lock() {
+    let was_recording = if let Ok(mut guard) = shared.lock() {
+        let active = guard.is_recording();
         guard.cancel();
+        active
+    } else {
+        return false;
+    };
+    if !was_recording {
+        return false;
     }
     overlay(
         app,
@@ -885,12 +912,18 @@ pub fn cancel(app: &AppHandle) {
             elevated: None,
         },
     );
+    true
 }
 
-pub fn toggle(app: &AppHandle) {    let rec = app.state::<Recorder>();
+pub fn toggle(app: &AppHandle) {
+    let rec = app.state::<Recorder>();
     let shared = rec.shared();
-    let guard = shared.lock();
-    let recording = guard.map(|g| g.is_recording()).unwrap_or(false);
+    // Release the recorder lock before calling start/stop: both acquire it
+    // themselves, so keeping this guard alive deadlocks every toggle press.
+    let recording = shared
+        .lock()
+        .map(|guard| guard.is_recording())
+        .unwrap_or(false);
     if recording {
         stop(app);
     } else {

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use aethr_asr::{Engine, MockAsr, SidecarAsr, Transcript};
 use aethr_audio::{speech_bounds, Capture};
-use aethr_core::profiles::{self, ProfileId};
+use aethr_core::profiles::{self, Profile, ProfileId};
 use aethr_core::settings::Settings;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
@@ -60,16 +60,25 @@ const SAPI_SCRIPT: &str = r#"param([string]$wav)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Speech
 $engine = New-Object System.Speech.Recognition.SpeechRecognitionEngine
-$engine.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
-$engine.SetInputToWaveFile($wav)
 $parts = New-Object System.Collections.Generic.List[string]
-while ($true) {
-  $result = $engine.Recognize()
-  if ($null -eq $result) { break }
-  if ($result.Text) { $parts.Add($result.Text) }
+try {
+  $engine.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
+  $engine.SetInputToWaveFile($wav)
+  while ($true) {
+    $result = $null
+    # At end of file Recognize throws InvalidOperationException ("No audio
+    # input is supplied") instead of returning $null, so the loop has to catch
+    # that one exception and stop. Any other failure is a real error.
+    try { $result = $engine.Recognize() }
+    catch [System.InvalidOperationException] { break }
+    if ($null -eq $result) { break }
+    if ($result.Text) { $parts.Add($result.Text) }
+  }
+  [Console]::Out.Write(($parts -join ' ').Trim())
 }
-$engine.Dispose()
-[Console]::Out.Write(($parts -join ' '))
+finally {
+  $engine.Dispose()
+}
 "#;
 
 fn script_path() -> PathBuf {
@@ -79,10 +88,22 @@ fn script_path() -> PathBuf {
 
 fn ensure_sapi_script() -> Result<PathBuf, String> {
     let path = script_path();
-    if !path.exists() {
-        std::fs::write(&path, SAPI_SCRIPT).map_err(|e| e.to_string())?;
-    }
+    write_script_if_changed(&path, SAPI_SCRIPT).map_err(|e| e.to_string())?;
     Ok(path)
+}
+
+/// Write `body` unless the file already holds exactly that text.
+///
+/// Rewriting on a content change (rather than only when the file is absent)
+/// means an existing install picks up a fixed script instead of running the
+/// stale one forever.
+fn write_script_if_changed(path: &std::path::Path, body: &str) -> std::io::Result<()> {
+    if let Ok(existing) = std::fs::read_to_string(path) {
+        if existing == body {
+            return Ok(());
+        }
+    }
+    std::fs::write(path, body)
 }
 
 pub struct Recorder {
@@ -228,6 +249,7 @@ impl Pipeline {
         settings: &Settings,
         terms: &[(String, Vec<String>)],
         snippets: &[(String, String)],
+        profiles: &[Profile],
     ) -> Result<Outcome, String> {
         self.stop_level();
         let started = self.started_at.take().ok_or("not recording")?;
@@ -266,12 +288,17 @@ impl Pipeline {
             return Err("Nothing heard. Try again, a little closer to the mic.".into());
         }
 
-        let cfg = profiles::to_rule_config(
-            &profiles::bundled()
-                .into_iter()
-                .find(|p| p.id == self.profile)
-                .unwrap_or_else(|| profiles::bundled()[6].clone()),
-        );
+        // Use the user's saved profile, not the bundled defaults: every toggle
+        // in Profiles and every per-app override has to reach this line or the
+        // pane is decorative.
+        let chosen = profiles
+            .iter()
+            .find(|p| p.id == self.profile)
+            .cloned()
+            .or_else(|| Profile::bundled_one(self.profile))
+            .or_else(|| Profile::bundled_one(ProfileId::Generic))
+            .ok_or("no profile configuration")?;
+        let cfg = profiles::to_rule_config(&chosen);
 
         // Snippets expand before the rules engine sees the text, so a spoken
         // trigger becomes plain prose that the pipeline then formats normally.
@@ -389,6 +416,9 @@ fn replace_ci(haystack: &str, needle: &str, replacement: &str) -> String {
 /// Build the recogniser from saved settings plus the live vocabulary.
 pub fn build_engine_for(app: &tauri::AppHandle) -> Box<dyn Engine> {
     use tauri::Manager;
+    // Keep the fallback script current even when Whisper is installed: a later
+    // broken-Whisper launch must not pick up the old EOF-throwing version.
+    let _ = ensure_sapi_script();
     let cfg: AsrConfig = crate::state::persist::load("asr.json").unwrap_or_default();
     let terms: Vec<String> = app
         .try_state::<Shared>()
@@ -484,9 +514,12 @@ fn whisper_available() -> Option<(PathBuf, PathBuf)> {
             0
         } else if name.contains("medium") {
             1
-        } else if name.contains("small") {
-            2
         } else if name.contains("base") {
+            // Base is the default: on a real dictation clip it is roughly 3x
+            // faster than small and, on names, at least as accurate. Users who
+            // want small can delete base and it will be picked up instead.
+            2
+        } else if name.contains("small") {
             3
         } else if name.contains("tiny") {
             4
@@ -627,10 +660,31 @@ pub fn start(app: &AppHandle) -> bool {
     }
 
     let ctx = crate::platform::context::foreground_exe();
-    let profile = ctx
-        .as_deref()
-        .map(|p| profiles::resolve(p, &Default::default()))
-        .unwrap_or(ProfileId::Generic);
+    // Detection is a guess; the user's per-app override is the truth, and a
+    // profile the user switched off must not be selected automatically.
+    let (profile, sound) = {
+        let state = app.state::<Shared>();
+        let guard = state.lock();
+        match guard.as_ref() {
+            Ok(s) => {
+                let id = ctx
+                    .as_deref()
+                    .map(|p| profiles::resolve(p, &s.app_overrides))
+                    .unwrap_or(ProfileId::Generic);
+                let enabled = s
+                    .profiles
+                    .iter()
+                    .find(|p| p.id == id)
+                    .map(|p| p.enabled)
+                    .unwrap_or(true);
+                (
+                    if enabled { id } else { ProfileId::Generic },
+                    s.settings.sound,
+                )
+            }
+            Err(_) => (ProfileId::Generic, false),
+        }
+    };
     let app_name = ctx
         .as_deref()
         .map(|p| {
@@ -689,6 +743,9 @@ pub fn start(app: &AppHandle) -> bool {
     }
 
     show_bar(app, "recording");
+    if sound {
+        crate::platform::feedback::cue(true);
+    }
     overlay(
         app,
         OverlayEvent {
@@ -724,7 +781,7 @@ pub fn stop(app: &AppHandle) -> bool {
         }
     }
 
-    let (settings, terms, snippets) = match app.state::<Shared>().lock() {
+    let (settings, terms, snippets, profiles) = match app.state::<Shared>().lock() {
         Ok(s) => (
             s.settings.clone(),
             s.terms
@@ -735,8 +792,9 @@ pub fn stop(app: &AppHandle) -> bool {
                 .iter()
                 .map(|x| (x.trigger.clone(), x.expansion.clone()))
                 .collect::<Vec<_>>(),
+            s.profiles.clone(),
         ),
-        Err(_) => (Settings::default(), Vec::new(), Vec::new()),
+        Err(_) => (Settings::default(), Vec::new(), Vec::new(), Vec::new()),
     };
 
     overlay(
@@ -758,9 +816,10 @@ pub fn stop(app: &AppHandle) -> bool {
         let settings = settings.clone();
         let terms = terms.clone();
         let snippets = snippets.clone();
+        let profiles = profiles.clone();
         move || {
             let mut guard = recorder.lock().map_err(|_| "recorder poisoned".to_string())?;
-            guard.finish(&settings, &terms, &snippets)
+            guard.finish(&settings, &terms, &snippets, &profiles)
         }
     })
     .join()
@@ -805,31 +864,23 @@ pub fn stop(app: &AppHandle) -> bool {
                 aethr_core::settings::InjectionMode::Paste => "paste",
                 _ => "type",
             };
-            match crate::platform::inject::inject(&outcome.final_text, mode) {
-                Ok(()) => outcome.injected = true,
-                Err(err) => {
-                    overlay(
-                        app,
-                        OverlayEvent {
-                            phase: "error",
-                            profile: Some(outcome.profile),
-                            app: Some(&outcome.app),
-                            text: None,
-                            fixes: None,
-                            latency_ms: None,
-                            message: Some(&err),
-                            elevated: None,
-                        },
-                    );
-                    return true;
-                }
-            }
+            let injection_error =
+                match crate::platform::inject::inject(&outcome.final_text, mode) {
+                    Ok(()) => {
+                        outcome.injected = true;
+                        if settings.sound {
+                            crate::platform::feedback::cue(false);
+                        }
+                        None
+                    }
+                    Err(err) => Some(err),
+                };
 
-            // Persist (history is skipped for password fields above).
+            // Persist before deciding how to report an injection failure. A
+            // finished transcript must survive a window that refuses input.
             if let Ok(mut state) = app.state::<Shared>().lock() {
                 let dictation = aethr_core::history::Dictation {
-                    id: format!("d-{}", now_id()),
-                    at: now_ms(),
+                    id: format!("d-{}", now_id()),                    at: now_ms(),
                     raw: outcome.raw.clone(),
                     final_text: outcome.final_text.clone(),
                     app: outcome.app.clone(),
@@ -841,11 +892,41 @@ pub fn stop(app: &AppHandle) -> bool {
                 };
                 state.dictations.insert(0, dictation);
                 if state.dictations.len() > 500 {
-                    state.dictations.truncate(500);
+                    // Keep the newest 500, but never drop a pinned take.
+                    let mut seen = 0usize;
+                    state.dictations.retain(|d| {
+                        seen += 1;
+                        d.pinned || seen <= 500
+                    });
                 }
                 state.remember_app(&outcome.app, now_ms());
                 state.save_history();
                 state.save_apps();
+            }
+
+            if let Some(err) = injection_error {
+                // Never lose the text: put it on the clipboard as well, and the
+                // history row above is already on disk.
+                let copied = crate::platform::inject::copy_text(&outcome.final_text).is_ok();
+                let message = if copied {
+                    format!("{err} The text is on your clipboard and in History.")
+                } else {
+                    format!("{err} The text is saved in History.")
+                };
+                overlay(
+                    app,
+                    OverlayEvent {
+                        phase: "error",
+                        profile: Some(outcome.profile),
+                        app: Some(&outcome.app),
+                        text: None,
+                        fixes: None,
+                        latency_ms: None,
+                        message: Some(&message),
+                        elevated: None,
+                    },
+                );
+                return true;
             }
 
             // The bar draws the scribble from the raw words, so send those just
@@ -939,5 +1020,45 @@ fn now_ms() -> i64 {
 }
 
 fn now_id() -> String {
-    format!("{}", now_ms() % 100_000_000)
+    // Full epoch milliseconds plus a process-local counter. The old
+    // `% 100_000_000` repeated every 27.8 hours, so deleting one entry could
+    // delete yesterday's row with the same id.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("{}-{seq}", now_ms())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{now_id, write_script_if_changed};
+
+    #[test]
+    fn a_stale_sapi_script_is_replaced() {
+        let dir = std::env::temp_dir().join(format!("aethr-sapi-script-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("sapi-transcribe.ps1");
+
+        std::fs::write(&path, "the old loop that throws at EOF").expect("seed stale script");
+        write_script_if_changed(&path, "the fixed script").expect("rewrite");
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("read"),
+            "the fixed script"
+        );
+
+        // Writing identical content is a no-op and keeps the file readable.
+        write_script_if_changed(&path, "the fixed script").expect("rewrite same");
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("read"),
+            "the fixed script"
+        );
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn ids_are_unique_even_inside_one_millisecond() {
+        let first = now_id();
+        let second = now_id();
+        assert_ne!(first, second, "two takes in the same ms must not collide");
+    }
 }

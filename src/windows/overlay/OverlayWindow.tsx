@@ -180,6 +180,34 @@ export function OverlayWindow() {
     readSettings();
   }, [readSettings]);
 
+  // Keep the native window the same size as the pill, including the local
+  // "done" -> "idle" timer that Rust never sees. Idle goes click-through.
+  React.useEffect(() => {
+    void bridge.setOverlayPhase(phase).catch(() => {});
+  }, [phase]);
+
+  // The tray can reveal a bar that was hidden mid-phase; start clean.
+  React.useEffect(() => {
+    if (!bridge.isTauri) return;
+    let alive = true;
+    let off: (() => void) | undefined;
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        listen("aethr://overlay-shown", () => {
+          if (alive) setPhase("idle");
+        })
+      )
+      .then((un) => {
+        if (alive) off = un;
+        else un();
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+      off?.();
+    };
+  }, []);
+
   /* ---- real microphone level (~16 messages a second) ---- */
   React.useEffect(() => {
     if (!bridge.isTauri) return;

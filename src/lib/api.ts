@@ -113,6 +113,29 @@ export const bridge = {
     return invoke("clear_history");
   },
 
+  /** History, dictionary, snippets, app overrides and settings: everything. */
+  async deleteEverything(): Promise<void> {
+    if (!isTauri) {
+      db.dictations = [];
+      db.terms = [];
+      db.snippets = [];
+      return;
+    }
+    return invoke("delete_everything");
+  },
+
+  /** Absolute path of the on-disk data folder, for the privacy copy. */
+  async dataDir(): Promise<string> {
+    if (!isTauri) return "%APPDATA%\\Aethr Flow";
+    return invoke<string>("data_dir_path");
+  },
+
+  /** Re-hash installed models and return their state. */
+  async verifyModels(): Promise<import("./types").ModelStatus[]> {
+    if (!isTauri) return this.modelStatus();
+    return invoke("model_status");
+  },
+
   async exportHistory(): Promise<string> {
     if (!isTauri) return JSON.stringify(db.dictations, null, 2);
     return invoke<string>("export_history");
@@ -179,6 +202,12 @@ export const bridge = {
   async hideOverlay(): Promise<void> {
     if (!isTauri) return;
     return invoke("set_overlay_visible", { visible: false });
+  },
+
+  /** Match the native overlay window to the phase the webview is showing. */
+  async setOverlayPhase(phase: string): Promise<void> {
+    if (!isTauri) return;
+    return invoke("set_overlay_phase", { phase });
   },
 
   /** Record ~1.2 s and report the level. */
@@ -285,6 +314,36 @@ export const bridge = {
     if (!isTauri) {
       return [
         {
+          id: "whisper-runtime",
+          label: "Whisper engine",
+          filename: "whisper-bin-x64.zip",
+          installed: false,
+          verified: false,
+          bytes: 0,
+          expectedBytes: 8194445,
+          required: true,
+        },
+        {
+          id: "whisper-base.en",
+          label: "Whisper Base (English)",
+          filename: "ggml-base.en.bin",
+          installed: false,
+          verified: false,
+          bytes: 0,
+          expectedBytes: 147964211,
+          required: true,
+        },
+        {
+          id: "whisper-small.en",
+          label: "Whisper Small (English)",
+          filename: "ggml-small.en.bin",
+          installed: false,
+          verified: false,
+          bytes: 0,
+          expectedBytes: 487614201,
+          required: false,
+        },
+        {
           id: "whisper-tiny.en",
           label: "Whisper Tiny (English)",
           filename: "ggml-tiny.en.bin",
@@ -292,17 +351,7 @@ export const bridge = {
           verified: false,
           bytes: 0,
           expectedBytes: 77704715,
-          required: true,
-        },
-        {
-          id: "silero-vad",
-          label: "Silero VAD",
-          filename: "silero_vad.onnx",
-          installed: false,
-          verified: false,
-          bytes: 0,
-          expectedBytes: 1800000,
-          required: true,
+          required: false,
         },
         {
           id: "parakeet-tdt-0.6b-v2",
@@ -324,8 +373,9 @@ export const bridge = {
       return {
         engine: "windows-speech",
         ready: true,
+        whisper: false,
         message:
-          "Windows Speech Recognition is ready. Nothing is downloaded, nothing is sent.",
+          "Using the built-in Windows recogniser. Whisper is more accurate — install it in Models.",
       };
     }
     return invoke("model_runtime");

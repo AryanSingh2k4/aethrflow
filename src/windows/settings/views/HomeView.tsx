@@ -12,7 +12,7 @@ import {
 } from "@/components/ui";
 import { bridge } from "@/lib/api";
 import { durationLabel, greeting, hotkeyLabel, nf, pttLabel, relTime } from "@/lib/format";
-import type { Dictation, DictationEvent, Profile, Settings, Stats } from "@/lib/types";
+import type { Dictation, Profile, Settings, Stats } from "@/lib/types";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -86,10 +86,6 @@ export function HomeView() {
     latencyMs: number;
   } | null>(null);
   const [trying, setTrying] = React.useState(false);
-  const [stoppingTry, setStoppingTry] = React.useState(false);
-  const tryListener = React.useRef<(() => void) | null>(null);
-  const tryRaw = React.useRef("");
-  const tryActive = React.useRef(false);
   const [setup, setSetup] = React.useState({ whisper: false, words: false });
 
   React.useEffect(() => {
@@ -109,7 +105,7 @@ export function HomeView() {
         setDictations([...ds].sort((a, b) => b.at - a.at));
         setProfiles(ps);
         setSetup({
-          whisper: runtime.whisper === true || runtime.engine !== "windows-speech",
+          whisper: runtime.whisper === true,
           words: terms.length > 0,
         });
       })
@@ -119,132 +115,66 @@ export function HomeView() {
     };
   }, []);
 
-  const tryIt = React.useCallback(async () => {
-    if (tryActive.current) {
-      if (!stoppingTry) {
-        setStoppingTry(true);
-        try {
-          const stopped = await bridge.stopDictation();
-          if (!stopped) {
-            tryActive.current = false;
-            tryListener.current?.();
-            tryListener.current = null;
-            setTrying(false);
-            setStoppingTry(false);
-          }
-        } catch {
-          tryActive.current = false;
-          tryListener.current?.();
-          tryListener.current = null;
-          setTrying(false);
-          setStoppingTry(false);
-        }
-      }
-      return;
-    }
+  // The card mirrors real takes; it never starts one itself. Starting a take
+  // here competed with the Caps Lock gesture and could leave the mic open.
+  React.useEffect(() => {
+    if (!bridge.isTauri) return;
+    let alive = true;
+    let offRaw: (() => void) | null = null;
+    let offDictation: (() => void) | null = null;
+    let raw = "";
 
-    if (!bridge.isTauri) {
-      tryActive.current = true;
-      setTrying(true);
-      try {
-        const result = await bridge.testDictation();
-        if (tryActive.current) setPreview(result);
-      } catch {
-        /* Preview mode has no native error surface. */
-      } finally {
-        tryActive.current = false;
-        setTrying(false);
-      }
-      return;
-    }
-
-    tryActive.current = true;
-    tryRaw.current = "";
-    setTrying(true);
-    setStoppingTry(false);
-    try {
+    void (async () => {
       const { listen } = await import("@tauri-apps/api/event");
-      const offRaw = await listen<string>("aethr://dictation-raw", (event) => {
-        tryRaw.current = event.payload;
+      offRaw = await listen<string>("aethr://dictation-raw", (event) => {
+        raw = event.payload;
       });
-      let startAccepted = false;
-      let sawRecording = false;
-      let queuedEvents: DictationEvent[] = [];
-      const consumeEvent = (event: DictationEvent) => {
-        if (!sawRecording) {
-          if (event.phase === "recording") {
-            sawRecording = true;
-            setStoppingTry(false);
-          }
+      offDictation = await bridge.onDictation((event) => {
+        if (!alive) return;
+        if (
+          event.phase === "recording" ||
+          event.phase === "transcribing" ||
+          event.phase === "cleaning"
+        ) {
+          setTrying(true);
           return;
-        }
-        if (event.phase === "transcribing" || event.phase === "cleaning") {
-          setStoppingTry(true);
         }
         if (event.phase === "done") {
           setPreview({
-            raw: tryRaw.current,
+            raw,
             final: event.text ?? "",
             latencyMs: event.latencyMs ?? 0,
           });
-          tryActive.current = false;
-          tryListener.current?.();
-          tryListener.current = null;
           setTrying(false);
-          setStoppingTry(false);
-        } else if (event.phase === "error") {
-          tryActive.current = false;
-          tryListener.current?.();
-          tryListener.current = null;
-          setTrying(false);
-          setStoppingTry(false);
-        } else if (event.phase === "idle") {
-          tryActive.current = false;
-          tryListener.current?.();
-          tryListener.current = null;
-          setTrying(false);
-          setStoppingTry(false);
+          void bridge
+            .listDictations()
+            .then((rows) => {
+              if (alive) setDictations([...rows].sort((a, b) => b.at - a.at));
+            })
+            .catch(() => {});
+          void bridge
+            .getStats()
+            .then((next) => {
+              if (alive) setStats(next);
+            })
+            .catch(() => {});
+          return;
         }
-      };
-      const offDictation = await bridge.onDictation((event) => {
-        if (!startAccepted) queuedEvents.push(event);
-        else consumeEvent(event);
+        if (event.phase === "error" || event.phase === "idle") {
+          setTrying(false);
+        }
       });
-      tryListener.current = () => {
-        offRaw();
-        offDictation();
-      };
-      if (!tryActive.current) {
-        tryListener.current();
-        tryListener.current = null;
-        return;
+      if (!alive) {
+        offRaw?.();
+        offDictation?.();
       }
-      const started = await bridge.startDictation();
-      if (!started) {
-        tryActive.current = false;
-        tryListener.current?.();
-        tryListener.current = null;
-        setTrying(false);
-        setStoppingTry(false);
-        return;
-      }
-      startAccepted = true;
-      for (const event of queuedEvents) consumeEvent(event);
-      queuedEvents = [];
-    } catch {
-      tryActive.current = false;
-      tryListener.current?.();
-      tryListener.current = null;
-      setTrying(false);
-      setStoppingTry(false);
-    }
-  }, [stoppingTry]);
+    })().catch(() => {});
 
-  React.useEffect(() => () => {
-    const wasActive = tryActive.current;
-    tryActive.current = false;
-    tryListener.current?.();
-    if (wasActive && bridge.isTauri) void bridge.stopDictation().catch(() => {});
+    return () => {
+      alive = false;
+      offRaw?.();
+      offDictation?.();
+    };
   }, []);
 
   const profileLabel = React.useCallback(
@@ -291,8 +221,15 @@ export function HomeView() {
 
   const runStep = () => {
     if (!nextStep) return;
-    if (nextStep.pane) window.location.hash = `#/${nextStep.pane}`;
-    else void tryIt();
+    if (nextStep.pane) {
+      window.location.hash = `#/${nextStep.pane}`;
+      return;
+    }
+    // "Try it" points at the card; the card mirrors a real take, it does not
+    // start one.
+    document
+      .querySelector(".home-try")
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
 
   const figures: { value: React.ReactNode; label: string }[] = [
@@ -349,13 +286,17 @@ export function HomeView() {
       <button
         type="button"
         className="home-try"
-        onClick={() => void tryIt()}
-        disabled={stoppingTry || (trying && !bridge.isTauri)}
+        onClick={() => {
+          // Browser preview only: there is no microphone or pipeline there.
+          if (!bridge.isTauri) {
+            void bridge.testDictation().then(setPreview).catch(() => {});
+          }
+        }}
       >
         <span className="home-try__quote">
           {trying
-            ? "Listening…"
-            : `Click here, hold ${triggerLabel}, and say something.`}
+            ? "Listeningâ€¦"
+            : `Hold ${triggerLabel} and say something.`}
         </span>
 
         <span className="home-try__pill">

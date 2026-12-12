@@ -225,18 +225,6 @@ export function SnippetsView() {
                   {snippet.expansion}
                 </span>
 
-                <span
-                  className="muted tnum"
-                  style={{
-                    fontSize: 14,
-                    flexShrink: 0,
-                    minWidth: 62,
-                    textAlign: "right",
-                  }}
-                >
-                  {snippet.uses > 0 ? `${snippet.uses} uses` : "Unused"}
-                </span>
-
                 <IconButton
                   type="button"
                   aria-label={`Remove ${snippet.trigger}`}

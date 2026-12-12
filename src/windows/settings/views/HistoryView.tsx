@@ -4,7 +4,10 @@ import {
   ChevronDown,
   Clock3,
   Copy,
+  Pin,
+  PinOff,
   Search,
+  Trash2,
 } from "lucide-react";
 
 import {
@@ -61,6 +64,7 @@ export function HistoryView() {
   const [openId, setOpenId] = React.useState<string | null>(null);
   const [confirmClear, setConfirmClear] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  const [pendingRow, setPendingRow] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     let alive = true;
@@ -147,6 +151,38 @@ export function HistoryView() {
       toast("Copied");
     } catch {
       toast("Couldn’t copy", "info");
+    }
+  };
+
+  const togglePin = async (d: Dictation) => {
+    if (pendingRow) return;
+    const pinned = !d.pinned;
+    setPendingRow(d.id);
+    try {
+      await bridge.pinDictation(d.id, pinned);
+      setItems((prev) =>
+        prev.map((x) => (x.id === d.id ? { ...x, pinned } : x))
+      );
+      toast(pinned ? "Pinned" : "Unpinned");
+    } catch {
+      toast("Couldn’t update pin", "info");
+    } finally {
+      setPendingRow(null);
+    }
+  };
+
+  const removeDictation = async (d: Dictation) => {
+    if (pendingRow) return;
+    setPendingRow(d.id);
+    try {
+      await bridge.deleteDictation(d.id);
+      setItems((prev) => prev.filter((x) => x.id !== d.id));
+      setOpenId((cur) => (cur === d.id ? null : cur));
+      toast("Dictation deleted");
+    } catch {
+      toast("Couldn’t delete dictation", "info");
+    } finally {
+      setPendingRow(null);
     }
   };
 
@@ -323,6 +359,19 @@ export function HistoryView() {
                         >
                           {d.app}
                         </span>
+                        {d.pinned && (
+                          <span
+                            title="Pinned"
+                            aria-label="Pinned"
+                            style={{
+                              display: "inline-flex",
+                              flexShrink: 0,
+                              color: "var(--oxblood)",
+                            }}
+                          >
+                            <Pin size={13} fill="currentColor" />
+                          </span>
+                        )}
                         <span
                           style={{
                             fontSize: 14,
@@ -435,22 +484,63 @@ export function HistoryView() {
                               style={{ gap: 8, alignItems: "center" }}
                             >
                               <span className="eyebrow">Aethr wrote</span>
-                              <IconButton
-                                title="Copy text"
-                                aria-label="Copy text"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void copyFinal(d);
-                                }}
-                                onKeyDown={(e) => e.stopPropagation()}
-                                style={{
-                                  width: 28,
-                                  height: 28,
-                                  margin: "-5px -6px 0 0",
-                                }}
+                              <div
+                                className="row"
+                                style={{ gap: 2, alignItems: "center" }}
                               >
-                                <Copy size={15} />
-                              </IconButton>
+                                <IconButton
+                                  title={d.pinned ? "Unpin" : "Pin"}
+                                  aria-label={d.pinned ? "Unpin" : "Pin"}
+                                  disabled={pendingRow === d.id}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void togglePin(d);
+                                  }}
+                                  onKeyDown={(e) => e.stopPropagation()}
+                                  style={{
+                                    width: 28,
+                                    height: 28,
+                                    color: d.pinned
+                                      ? "var(--oxblood)"
+                                      : undefined,
+                                  }}
+                                >
+                                  {d.pinned ? (
+                                    <PinOff size={15} />
+                                  ) : (
+                                    <Pin size={15} />
+                                  )}
+                                </IconButton>
+                                <IconButton
+                                  title="Delete dictation"
+                                  aria-label="Delete dictation"
+                                  disabled={pendingRow === d.id}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void removeDictation(d);
+                                  }}
+                                  onKeyDown={(e) => e.stopPropagation()}
+                                  style={{ width: 28, height: 28 }}
+                                >
+                                  <Trash2 size={15} />
+                                </IconButton>
+                                <IconButton
+                                  title="Copy text"
+                                  aria-label="Copy text"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void copyFinal(d);
+                                  }}
+                                  onKeyDown={(e) => e.stopPropagation()}
+                                  style={{
+                                    width: 28,
+                                    height: 28,
+                                    margin: "-5px -6px 0 0",
+                                  }}
+                                >
+                                  <Copy size={15} />
+                                </IconButton>
+                              </div>
                             </div>
                             <p
                               style={{

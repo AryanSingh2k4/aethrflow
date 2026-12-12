@@ -50,6 +50,19 @@ pub fn paste_text(_text: &str) -> Result<(), String> {
     Err("text injection is only implemented on Windows".into())
 }
 
+/// Put the transcript on the clipboard without sending any keystrokes — the
+/// safety net when injection is blocked (elevated window, UIPI, a target app
+/// that refuses input). Losing a finished take is never acceptable.
+#[cfg(target_os = "windows")]
+pub fn copy_text(text: &str) -> Result<(), String> {
+    imp::copy_text(text)
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn copy_text(_text: &str) -> Result<(), String> {
+    Err("the clipboard is only implemented on Windows".into())
+}
+
 /// Dispatch by mode string: `"type"` (`SendInput` typing) or `"paste"`
 /// (clipboard fallback).
 pub fn inject(text: &str, mode: &str) -> Result<(), String> {
@@ -171,11 +184,17 @@ mod imp {
         Ok(())
     }
 
+    pub fn copy_text(text: &str) -> Result<(), String> {
+        if text.is_empty() {
+            return Ok(());
+        }
+        write_clipboard_text(text)
+    }
+
     pub fn paste_text(text: &str) -> Result<(), String> {
         if text.is_empty() {
             return Ok(());
         }
-
         // Read the old text (if any) while holding the clipboard, then close it
         // before Ctrl+V so the target app can open it.
         let previous = {

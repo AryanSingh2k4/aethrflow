@@ -24,7 +24,6 @@ import { Wordmark } from "@/components/brand/Logo";
 import { bridge } from "@/lib/api";
 import { useToast } from "@/components/ui/Toast";
 
-import { SetupCard } from "./SetupCard";
 import { HomeView } from "./views/HomeView";
 import { GeneralView } from "./views/GeneralView";
 import { ProfilesView } from "./views/ProfilesView";
@@ -256,9 +255,7 @@ export function SettingsWindow() {
             ))}
           </nav>
 
-          <div className="rail__foot">
-            {!collapsed && <SetupCard onGo={go} />}
-          </div>
+          <div className="rail__foot"></div>
         </aside>
 
         <main className="content">

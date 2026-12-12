@@ -75,6 +75,14 @@ pub fn run() {
         .join("overlay-hidden")
         .exists();
     tauri::Builder::default()
+        // One process only. A second launch focuses the existing window
+        // instead of registering a duplicate tray icon and hotkey.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(win) = app.get_webview_window("settings") {
+                let _ = win.show();
+                let _ = win.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         .manage(Shared::new(AppState::load()))
         .manage(OverlayVisibility(AtomicBool::new(overlay_visible)))
@@ -87,6 +95,7 @@ pub fn run() {
             commands::delete_dictation,
             commands::pin_dictation,
             commands::clear_history,
+            commands::delete_everything,
             commands::export_history,
             commands::list_terms,
             commands::add_term,
@@ -103,6 +112,7 @@ pub fn run() {
             commands::open_url,
             commands::quit_app,
             commands::set_overlay_visible,
+            commands::set_overlay_phase,
             commands::cancel_dictation,
             commands::complete_onboarding,
             commands::inject_text,
@@ -131,6 +141,20 @@ pub fn run() {
             }
             build_tray(app.handle())?;
             start_hotkeys(app.handle());
+
+            // The launch-at-login toggle and the Run key have to agree, including
+            // for an existing install whose exe path changed.
+            let launch = app
+                .state::<Shared>()
+                .lock()
+                .map(|s| s.settings.launch_at_login)
+                .unwrap_or(false);
+            if let Err(err) = crate::platform::startup::set_enabled(launch) {
+                let _ = std::fs::write(
+                    state::persist::data_dir().join("startup-error.txt"),
+                    err,
+                );
+            }
 
             // The bar floats over other people's windows. It must never take a
             // click, a focus, or a rectangle of the screen away from them.
@@ -166,6 +190,7 @@ pub(crate) fn reveal_overlay(app: &tauri::AppHandle, phase: &str) {
     position_overlay(app, phase);
     if let Some(win) = app.get_webview_window("overlay") {
         let _ = win.set_focusable(false);
+        let _ = win.set_ignore_cursor_events(phase == "idle");
         let _ = win.show();
     }
 }
@@ -175,6 +200,7 @@ pub(crate) fn maybe_reveal_overlay(app: &tauri::AppHandle, phase: &str) {
     if app.state::<OverlayVisibility>().0.load(Ordering::SeqCst) {
         if let Some(win) = app.get_webview_window("overlay") {
             let _ = win.set_focusable(false);
+            let _ = win.set_ignore_cursor_events(phase == "idle");
             let _ = win.show();
         }
     }
@@ -182,6 +208,12 @@ pub(crate) fn maybe_reveal_overlay(app: &tauri::AppHandle, phase: &str) {
 
 pub(crate) fn resize_overlay(app: &tauri::AppHandle, phase: &str) {
     position_overlay(app, phase);
+    if let Some(win) = app.get_webview_window("overlay") {
+        // The idle pill must never eat a click meant for the app underneath.
+        // Live phases keep pointer events so Stop/Cancel can be pressed.
+        let _ = win.set_ignore_cursor_events(phase == "idle");
+        let _ = win.set_focusable(false);
+    }
 }
 
 fn position_overlay(app: &tauri::AppHandle, phase: &str) {

@@ -1,13 +1,11 @@
 import * as React from "react";
 import { Cpu, Download, Folder, Mic, MousePointer2 } from "lucide-react";
 
-import { Button, SettingRow, Switch } from "@/components/ui";
+import { Button, SettingRow } from "@/components/ui";
 import { useToast } from "@/components/ui/Toast";
 import { bridge } from "@/lib/api";
 
-const UPDATE_KEY = "aethr.updateCheck";
-
-const DATA_PATH = "%APPDATA%\\Aethr Flow\\history.json";
+const DATA_PATH = "%APPDATA%\\Aethr Flow";
 
 const FACTS: { title: string; body: string }[] = [
   {
@@ -23,14 +21,6 @@ const FACTS: { title: string; body: string }[] = [
     body: "History lives in a single file on this PC. Export it or wipe it, and it’s gone.",
   },
 ];
-
-function readUpdateCheck(): boolean {
-  try {
-    return window.localStorage.getItem(UPDATE_KEY) !== "off";
-  } catch {
-    return true;
-  }
-}
 
 /** A 1 px ink arrow. No fill, no glow — just a line with a point. */
 function FlowArrow() {
@@ -83,24 +73,28 @@ function FlowLabel({ icon, children }: { icon: React.ReactNode; children: React.
 
 export function PrivacyView() {
   const toast = useToast();
-  const [updateCheck, setUpdateCheck] = React.useState(readUpdateCheck);
+  const [dataDir, setDataDir] = React.useState(DATA_PATH);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+
+  React.useEffect(() => {
+    let alive = true;
+    bridge
+      .dataDir()
+      .then((dir) => {
+        if (alive && dir) setDataDir(dir);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   React.useEffect(() => {
     if (!confirmDelete) return;
     const t = window.setTimeout(() => setConfirmDelete(false), 4200);
     return () => window.clearTimeout(t);
   }, [confirmDelete]);
-
-  const toggleUpdateCheck = (next: boolean) => {
-    setUpdateCheck(next);
-    try {
-      window.localStorage.setItem(UPDATE_KEY, next ? "on" : "off");
-    } catch {
-      /* preview storage may be unavailable; the switch still reflects the choice */
-    }
-  };
 
   const exportHistory = async () => {
     try {
@@ -120,11 +114,11 @@ export function PrivacyView() {
     if (busy) return;
     setBusy(true);
     try {
-      await bridge.clearHistory();
+      await bridge.deleteEverything();
       setConfirmDelete(false);
       toast("Everything deleted");
     } catch {
-      toast("Couldn’t delete history", "info");
+      toast("Couldn’t delete everything", "info");
     } finally {
       setBusy(false);
     }
@@ -264,36 +258,21 @@ export function PrivacyView() {
             color: "var(--text-secondary)",
           }}
         >
-          A version check you can turn off, and one download at setup. Nothing
-          else.
+          Aethr only reaches the network when you start a model download.
+          Nothing else leaves this machine.
         </p>
 
         <div style={{ marginTop: 14 }}>
           <SettingRow
-            title="Update check"
+            title="Model downloads"
             desc={
               <span style={{ fontSize: 15 }}>
-                Fetches a version number. No identifiers, no payload.
-              </span>
-            }
-          >
-            <Switch
-              on={updateCheck}
-              onChange={toggleUpdateCheck}
-              label="Update check"
-            />
-          </SettingRow>
-
-          <SettingRow
-            title="Model download"
-            desc={
-              <span style={{ fontSize: 15 }}>
-                Once, at setup, from a fixed address.
+                Only when you press Download or Install Whisper.
               </span>
             }
           >
             <span style={{ fontSize: 15, color: "var(--text-secondary)" }}>
-              Once
+              On request
             </span>
           </SettingRow>
 
@@ -301,7 +280,7 @@ export function PrivacyView() {
             title="Everything else"
             desc={
               <span style={{ fontSize: 15 }}>
-                Your audio, your text, your dictionary, your history.
+                Audio, text, vocabulary, snippets, history and settings.
               </span>
             }
           >
@@ -340,9 +319,23 @@ export function PrivacyView() {
           style={{ color: "var(--text-tertiary)", flexShrink: 0 }}
         />
         <span className="mono" style={{ color: "var(--text-secondary)" }}>
-          {DATA_PATH}
+          {dataDir}
         </span>
       </div>
+
+      <p
+        style={{
+          marginTop: 14,
+          fontSize: 14,
+          lineHeight: 1.6,
+          color: "var(--text-secondary)",
+          maxWidth: "56ch",
+        }}
+      >
+        Delete everything removes your history, vocabulary, snippets, app
+        overrides and settings. Downloaded models stay on disk, so you won’t
+        need to fetch them again.
+      </p>
 
       <p
         style={{

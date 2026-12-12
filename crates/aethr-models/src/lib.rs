@@ -15,14 +15,14 @@
 //! rest of the app only ever reads files from the model directory. There is no
 //! background check, no polling and no telemetry here.
 //!
-//! ## Unpinned checksums
+//! ## Checksums
 //!
-//! An empty [`ModelSpec::sha256`] means **unpinned**: verification is skipped
-//! (there is nothing to compare against) and [`ModelStatus::verified`] stays
-//! `false` for that model even when the file is present. This is a temporary
-//! state for models whose upstream artifact has not been hashed yet; **pinning
-//! every shipping model's SHA-256 is a release task**, tracked by the
-//! `TODO: pin after first verified download` comments in [`manifest`].
+//! Every installable entry in [`manifest`] carries the upstream SHA-256, so a
+//! finished download is hashed before it is published onto its final path.
+//! Parakeet has no URL yet (`ModelError::Unavailable`) and is therefore neither
+//! downloadable nor verifiable; the UI renders it as not yet available. An
+//! empty [`ModelSpec::sha256`] would mean "unpinned", but no shipping spec uses
+//! that escape hatch anymore.
 //!
 //! ## Resume strategy
 //!
@@ -105,8 +105,9 @@ pub fn manifest() -> Vec<ModelSpec> {
             label: "Whisper engine",
             filename: "whisper-bin-x64.zip",
             url: "https://github.com/ggerganov/whisper.cpp/releases/download/v1.9.2/whisper-bin-x64.zip",
-            sha256: "",
-            size_bytes: 8_190_000,
+            // GitHub's published asset digest for the v1.9.2 zip.
+            sha256: "49dcc16de826f20bd53d44f947a1ae49dfa81f86cad67a64d80820cb192d674a",
+            size_bytes: 8_194_445,
             required: true,
         },
         // base.en is the quality/speed sweet spot; tiny is unusably rough for
@@ -116,8 +117,9 @@ pub fn manifest() -> Vec<ModelSpec> {
             label: "Whisper Base (English)",
             filename: "ggml-base.en.bin",
             url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin",
-            sha256: "",
-            size_bytes: 147_951_465,
+            // Hugging Face LFS object id, i.e. SHA-256 of the file.
+            sha256: "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002",
+            size_bytes: 147_964_211,
             required: true,
         },
         ModelSpec {
@@ -125,8 +127,8 @@ pub fn manifest() -> Vec<ModelSpec> {
             label: "Whisper Small (English)",
             filename: "ggml-small.en.bin",
             url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en.bin",
-            sha256: "",
-            size_bytes: 487_592_000,
+            sha256: "c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d",
+            size_bytes: 487_614_201,
             required: false,
         },
         ModelSpec {
@@ -134,19 +136,9 @@ pub fn manifest() -> Vec<ModelSpec> {
             label: "Whisper Tiny (English)",
             filename: "ggml-tiny.en.bin",
             url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin",
-            sha256: "",
+            sha256: "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f",
             size_bytes: 77_704_715,
             required: false,
-        },
-        ModelSpec {
-            id: "silero-vad",
-            label: "Silero VAD",
-            filename: "silero_vad.onnx",
-            url: "https://github.com/snakers4/silero-vad/raw/master/src/silero_vad/data/silero_vad.onnx",
-            // TODO: pin after first verified download
-            sha256: "",
-            size_bytes: 1_800_000,
-            required: true,
         },
         // The ONNX export is not hosted anywhere stable yet, so this spec has
         // no URL. Whisper is the 0.1.0 default ASR path; Parakeet stays

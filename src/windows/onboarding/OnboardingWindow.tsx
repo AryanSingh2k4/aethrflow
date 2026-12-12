@@ -52,6 +52,11 @@ export function OnboardingWindow() {
   const [mics, setMics] = React.useState<MicDevice[]>([]);
   const [micId, setMicId] = React.useState("");
   const [testState, setTestState] = React.useState<TestState>("idle");
+  const [testResult, setTestResult] = React.useState<{
+    dbfs: number;
+    device: string;
+    silent: boolean;
+  } | null>(null);
   const [rating, setRating] = React.useState<Rating>(null);
   const [keyChoice, setKeyChoice] = React.useState<KeyChoice>("ptt");
   const [pttKey, setPttKey] = React.useState<string>(PTT_KEY);
@@ -100,15 +105,20 @@ export function OnboardingWindow() {
     }
   };
 
-  const testMic = () => {
+  const testMic = async () => {
     if (testState === "testing") return;
     setRating(null);
     setTestState("testing");
-    if (testTimer.current !== null) window.clearTimeout(testTimer.current);
-    testTimer.current = window.setTimeout(() => {
+    try {
+      // Real capture, real level. The old version was a timer that always
+      // reported "heard clearly", so it could not reveal a blocked mic.
+      const result = await bridge.testMic(micId || undefined);
+      setTestResult(result);
+    } catch {
+      setTestResult(null);
+    } finally {
       setTestState("done");
-      testTimer.current = null;
-    }, 1600);
+    }
   };
 
   // The sample transcript adds height below the mic list. Bring the result
@@ -158,6 +168,7 @@ export function OnboardingWindow() {
         hotkey: TOGGLE_HOTKEY,
         mode,
         pttKey,
+        micId,
       });
       toast(
         mode === "push-to-talk"
@@ -319,10 +330,16 @@ export function OnboardingWindow() {
                       <div className="ob-sample__head">
                         <div>
                           <p className="ob-sample__text">
-                            “Testing, one two three.”
+                            {testResult?.silent
+                              ? "We didn’t hear anything."
+                              : "We heard you."}
                           </p>
                           <p className="ob-sample__meta">
-                            heard clearly · −18 dB
+                            {testResult?.silent
+                              ? "Silent — check Windows Settings › Privacy › Microphone."
+                              : testResult
+                                ? `${Math.round(testResult.dbfs)} dBFS · ${testResult.device}`
+                                : "The microphone could not be opened."}
                           </p>
                         </div>
                         <button
@@ -333,7 +350,8 @@ export function OnboardingWindow() {
                           Test again
                         </button>
                       </div>
-                      <div className="ob-sample__row">
+                      {!testResult?.silent && (
+                        <div className="ob-sample__row">
                         <span className="ob-sample__ask">
                           Does that sound right?
                         </span>
@@ -356,7 +374,8 @@ export function OnboardingWindow() {
                           Too quiet
                         </button>
                       </div>
-                    </div>
+                      )}
+                      </div>
                   </motion.div>
                 ) : (
                   <>

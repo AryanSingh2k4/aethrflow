@@ -38,6 +38,7 @@ interface ModelRuntime {
 
 interface ModelsBridge {
   modelStatus(): Promise<ModelStatus[]>;
+  verifyModels(): Promise<ModelStatus[]>;
   downloadModels(): Promise<void>;
   downloadModel(id: string): Promise<void>;
   onModelProgress(cb: (p: ModelProgress) => void): Promise<() => void>;
@@ -117,6 +118,8 @@ export function ModelsView() {
   const [bulk, setBulk] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [attempt, setAttempt] = React.useState(0);
+  const [verifying, setVerifying] = React.useState(false);
+  const [verifyNote, setVerifyNote] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     let alive = true;
@@ -161,7 +164,7 @@ export function ModelsView() {
     };
   }, []);
 
-  const busy = bulk || Object.keys(pending).length > 0;
+  const busy = bulk || Object.keys(pending).length > 0 || verifying;
 
   const forget = React.useCallback((id: string) => {
     setProgress((prev) => {
@@ -198,10 +201,37 @@ export function ModelsView() {
     setRuntime(state);
   };
 
+  const verifyFiles = async () => {
+    if (busy) return;
+    setVerifying(true);
+    setError(null);
+    try {
+      const status = await api.verifyModels();
+      setModels(status);
+      const installed = status.filter((m) => m.installed);
+      const bad = installed.filter((m) => !m.verified).length;
+      if (installed.length === 0) {
+        setVerifyNote("No installed files to verify yet.");
+      } else if (bad === 0) {
+        setVerifyNote(`${installed.length} of ${installed.length} files verified.`);
+      } else {
+        setVerifyNote(
+          `${bad} ${bad === 1 ? "file does" : "files do"} not match their checksum. Reinstall the affected model.`
+        );
+      }
+    } catch {
+      setVerifyNote(null);
+      setError("Couldn't verify the installed files.");
+    } finally {
+      setVerifying(false);
+    }
+  };
+
   const downloadAll = async () => {
     if (busy) return;
     setBulk(true);
     setError(null);
+    setVerifyNote(null);
     setProgress({});
     setPending(
       marked(
@@ -229,6 +259,7 @@ export function ModelsView() {
   const downloadOne = async (model: ModelStatus) => {
     if (busy) return;
     setError(null);
+    setVerifyNote(null);
     setPending(marked([model.id]));
     forget(model.id);
 
@@ -347,14 +378,27 @@ export function ModelsView() {
             <Button
               type="button"
               variant="ghost"
-              onClick={() => void downloadAll()}
+              onClick={() => void verifyFiles()}
               disabled={busy}
               style={{ flexShrink: 0 }}
             >
-              Check for updates
+              {verifying ? "Verifying…" : "Verify files"}
             </Button>
           )}
         </div>
+
+        {verifyNote && (
+          <p
+            style={{
+              marginTop: 12,
+              fontSize: 14,
+              lineHeight: 1.5,
+              color: "var(--text-secondary)",
+            }}
+          >
+            {verifyNote}
+          </p>
+        )}
 
         {bulk && (
           <div style={{ marginTop: 18 }}>
@@ -462,8 +506,8 @@ export function ModelsView() {
                 maxWidth: "54ch",
               }}
             >
-              Base is the best balance for most machines. Small is more
-              accurate and slower.
+              Base is the fast default for most machines. Small is slower and
+              helps with difficult audio; Tiny is for slower PCs.
             </p>
 
             <div className="list">
@@ -636,17 +680,34 @@ export function ModelsView() {
                         )}
                       </div>
                     ) : unavailable ? (
-                      <span
+                      <div
+                        className="row"
                         style={{
                           width: 148,
                           flexShrink: 0,
-                          textAlign: "right",
-                          fontSize: 15,
-                          color: "var(--text-secondary)",
+                          justifyContent: "flex-end",
+                          alignItems: "center",
+                          gap: 10,
                         }}
                       >
-                        Not available yet
-                      </span>
+                        <span
+                          style={{
+                            fontSize: 15,
+                            color: "var(--text-secondary)",
+                          }}
+                        >
+                          Not available
+                        </span>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          disabled
+                          aria-label={`Download ${model.label}`}
+                        >
+                          Download
+                        </Button>
+                      </div>
                     ) : (
                       <div
                         className="row"
@@ -710,8 +771,7 @@ export function ModelsView() {
       <div className="hint-bar" style={{ marginTop: 30, fontSize: 15 }}>
         <Lock />
         <span>
-          After this download Aethr makes no network requests. The updater is off
-          by default.
+          After a download finishes, Aethr makes no network requests.
         </span>
       </div>
     </>

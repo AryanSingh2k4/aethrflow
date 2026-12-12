@@ -350,19 +350,19 @@ fn status_reports_installed_verified_and_bytes() {
     let dir = temp_dir("status");
     let _cleanup = Cleanup(dir.clone());
 
-    // Whisper: installed (the shipping manifest is still unpinned).
+    // Whisper: installed, and the pinned hash is checked.
     let whisper = manifest()
         .into_iter()
         .find(|spec| spec.id == "whisper-tiny.en")
         .expect("whisper");
     fs::write(dir.join(whisper.filename), body(50_000)).expect("seed whisper");
 
-    // Silero: installed with a different size.
-    let silero = manifest()
+    // Small: installed with a different size.
+    let small = manifest()
         .into_iter()
-        .find(|spec| spec.id == "silero-vad")
-        .expect("silero");
-    fs::write(dir.join(silero.filename), body(12_345)).expect("seed silero");
+        .find(|spec| spec.id == "whisper-small.en")
+        .expect("small");
+    fs::write(dir.join(small.filename), body(12_345)).expect("seed small");
 
     // Parakeet: absent, only a stale .part from an earlier attempt.
     fs::write(dir.join("parakeet-tdt-0.6b-v2-int8.onnx.part"), body(999)).expect("seed part");
@@ -379,16 +379,16 @@ fn status_reports_installed_verified_and_bytes() {
     assert_eq!(whisper_status.expected_bytes, whisper.size_bytes);
     assert!(
         !whisper_status.verified,
-        "unpinned models are never verified"
+        "a fake body cannot match the pinned hash"
     );
 
-    let silero_status = reported
+    let small_status = reported
         .iter()
-        .find(|m| m.id == "silero-vad")
-        .expect("silero status");
-    assert!(silero_status.installed);
-    assert_eq!(silero_status.bytes, 12_345);
-    assert_eq!(silero_status.expected_bytes, silero.size_bytes);
+        .find(|m| m.id == "whisper-small.en")
+        .expect("small status");
+    assert!(small_status.installed);
+    assert_eq!(small_status.bytes, 12_345);
+    assert_eq!(small_status.expected_bytes, small.size_bytes);
 
     let parakeet = reported
         .iter()
@@ -411,10 +411,10 @@ fn total_installed_bytes_ignores_part_files() {
 
     let specs = manifest();
     let whisper = &specs[0];
-    let silero = &specs[1];
+    let base = &specs[1];
 
     fs::write(dir.join(whisper.filename), vec![0u8; 1234]).expect("seed whisper");
-    fs::write(dir.join(silero.filename), vec![0u8; 2000]).expect("seed silero");
+    fs::write(dir.join(base.filename), vec![0u8; 2000]).expect("seed base");
     fs::write(
         dir.join(format!("{}.part", whisper.filename)),
         vec![0u8; 9999],

@@ -7,9 +7,6 @@ import {
   EmptyState,
   IconButton,
   Input,
-  SettingRow,
-  Sticker,
-  Switch,
 } from "@/components/ui";
 import { useToast } from "@/components/ui/Toast";
 import { bridge } from "@/lib/api";
@@ -58,7 +55,6 @@ export function VocabularyView() {
   const reduce = useReducedMotion();
   const [terms, setTerms] = React.useState<Term[]>([]);
   const [loaded, setLoaded] = React.useState(false);
-  const [autoDictionary, setAutoDictionary] = React.useState(true);
   const [term, setTerm] = React.useState("");
   const [sounds, setSounds] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -70,11 +66,11 @@ export function VocabularyView() {
 
   React.useEffect(() => {
     let alive = true;
-    Promise.all([bridge.listTerms(), bridge.getSettings()])
-      .then(([words, settings]) => {
+    bridge
+      .listTerms()
+      .then((words) => {
         if (!alive) return;
         setTerms(words);
-        setAutoDictionary(settings.autoDictionary);
         setLoaded(true);
       })
       .catch(() => {
@@ -123,14 +119,6 @@ export function VocabularyView() {
       setTerms(previous);
       toast("Couldn't remove that word.", "info");
     }
-  };
-
-  const toggleLearn = (next: boolean) => {
-    setAutoDictionary(next);
-    void bridge.saveSettings({ autoDictionary: next }).catch(() => {
-      setAutoDictionary(!next);
-      toast("Couldn't save that change.", "info");
-    });
   };
 
   if (!loaded) return <Loading />;
@@ -208,25 +196,18 @@ export function VocabularyView() {
                   className="col grow"
                   style={{ gap: 5, minWidth: 0 }}
                 >
-                  <div className="row gap-2 wrap" style={{ minWidth: 0 }}>
-                    <span
-                      style={{
-                        fontSize: 15,
-                        fontWeight: 600,
-                        color: "var(--text-strong)",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {entry.term}
-                    </span>
-                    {entry.learned && (
-                      <Sticker tone="neutral" tilt="right">
-                        Learned
-                      </Sticker>
-                    )}
-                  </div>
+                  <span
+                    style={{
+                      fontSize: 15,
+                      fontWeight: 600,
+                      color: "var(--text-strong)",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {entry.term}
+                  </span>
 
                   {entry.soundsLike.length > 0 && (
                     <span
@@ -243,18 +224,6 @@ export function VocabularyView() {
                   )}
                 </div>
 
-                <span
-                  className="muted tnum"
-                  style={{
-                    fontSize: 14,
-                    flexShrink: 0,
-                    minWidth: 62,
-                    textAlign: "right",
-                  }}
-                >
-                  {entry.uses > 0 ? `${entry.uses} uses` : "Unused"}
-                </span>
-
                 <IconButton
                   type="button"
                   aria-label={`Remove ${entry.term}`}
@@ -268,20 +237,6 @@ export function VocabularyView() {
           </AnimatePresence>
         </div>
       )}
-
-      {/* ---------------- Learning ---------------- */}
-      <div style={{ marginTop: 30 }}>
-        <SettingRow
-          title="Learn from my corrections"
-          desc="When you fix a word mid-sentence, Aethr adds it here."
-        >
-          <Switch
-            on={autoDictionary}
-            label="Learn from my corrections"
-            onChange={toggleLearn}
-          />
-        </SettingRow>
-      </div>
 
       <div className="hint-bar" style={{ marginTop: 26, fontSize: 15 }}>
         <Sparkles />

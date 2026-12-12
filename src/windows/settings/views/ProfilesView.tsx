@@ -1,10 +1,10 @@
 import * as React from "react";
 import { Layers } from "lucide-react";
 
-import { Segmented, Switch } from "@/components/ui";
+import { Switch } from "@/components/ui";
 import { useToast } from "@/components/ui/Toast";
 import { bridge } from "@/lib/api";
-import type { Profile, ProfileId, Tone } from "@/lib/types";
+import type { Profile, ProfileId } from "@/lib/types";
 
 const LEAD: React.CSSProperties = {
   marginTop: 10,
@@ -30,20 +30,6 @@ const MICRO: { key: BooleanKey; label: string }[] = [
   { key: "codeConventions", label: "Code symbols" },
   { key: "fillers", label: "Strip fillers" },
 ];
-
-const TONE_OPTIONS: { value: Tone; label: string }[] = [
-  { value: "formal", label: "Formal" },
-  { value: "casual", label: "Casual" },
-  { value: "very-casual", label: "Very casual" },
-  { value: "literal", label: "Literal" },
-];
-
-const TONE_HINT: Record<Tone, string> = {
-  formal: "Full sentences, no contractions.",
-  casual: "Contractions, light punctuation.",
-  "very-casual": "Lowercase, almost no punctuation.",
-  literal: "Exactly as spoken, casing preserved.",
-};
 
 function MicroToggle({
   label,
@@ -272,44 +258,6 @@ export function ProfilesView() {
                     }
                   />
                 ))}
-              </div>
-
-              {/* ---- tone ---- */}
-              <div
-                className="row between wrap"
-                style={{
-                  gap: 12,
-                  marginTop: 20,
-                  paddingTop: 18,
-                  borderTop: "1px solid var(--line)",
-                }}
-              >
-                <div className="col" style={{ gap: 2 }}>
-                  <span
-                    style={{
-                      fontSize: 15,
-                      fontWeight: 600,
-                      color: "var(--text-strong)",
-                    }}
-                  >
-                    Tone
-                  </span>
-                  <span
-                    style={{
-                      fontSize: 14,
-                      color: "var(--text-secondary)",
-                    }}
-                  >
-                    {TONE_HINT[profile.tone]}
-                  </span>
-                </div>
-
-                <Segmented
-                  value={profile.tone}
-                  ariaLabel={`Tone for ${profile.label}`}
-                  options={TONE_OPTIONS}
-                  onChange={(tone) => apply(profile.id, { tone })}
-                />
               </div>
             </section>
           ))}

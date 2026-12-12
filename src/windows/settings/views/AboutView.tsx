@@ -8,33 +8,48 @@ const STACK = ["Tauri 2", "Rust", "React", "Whisper"];
 
 const CREDITS: { name: string; licence: string; url: string }[] = [
   {
-    name: "NVIDIA Parakeet TDT 0.6B v2",
-    licence: "CC-BY-4.0",
-    url: "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2",
-  },
-  {
-    name: "Silero VAD",
-    licence: "MIT",
-    url: "https://github.com/snakers4/silero-vad",
-  },
-  {
-    name: "Qwen3-0.6B",
-    licence: "Apache-2.0",
-    url: "https://huggingface.co/Qwen/Qwen3-0.6B",
-  },
-  {
-    name: "sherpa-onnx",
-    licence: "Apache-2.0",
-    url: "https://github.com/k2-fsa/sherpa-onnx",
-  },
-  {
     name: "Tauri",
     licence: "MIT / Apache-2.0",
     url: "https://tauri.app",
   },
+  {
+    name: "whisper.cpp",
+    licence: "MIT",
+    url: "https://github.com/ggerganov/whisper.cpp",
+  },
+  {
+    name: "React",
+    licence: "MIT",
+    url: "https://react.dev",
+  },
+  {
+    name: "Hanken Grotesk",
+    licence: "SIL OFL",
+    url: "https://fonts.google.com/specimen/Hanken+Grotesk",
+  },
+  {
+    name: "EB Garamond",
+    licence: "SIL OFL",
+    url: "https://fonts.google.com/specimen/EB+Garamond",
+  },
 ];
 
 export function AboutView() {
+  const [version, setVersion] = React.useState("0.1.9");
+
+  React.useEffect(() => {
+    let alive = true;
+    bridge
+      .getSettings()
+      .then((settings) => {
+        if (alive && settings.version) setVersion(settings.version);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   return (
     <div style={{ paddingTop: 8 }}>
       {/* ---- masthead ---- */}
@@ -48,7 +63,7 @@ export function AboutView() {
           style={{ alignItems: "center", gap: 14, marginTop: 16 }}
         >
           <span className="mono" style={{ color: "var(--text-secondary)" }}>
-            0.1.0
+            {version}
           </span>
           <Sticker tone="neutral">Beta</Sticker>
         </div>
@@ -105,18 +120,6 @@ export function AboutView() {
           </button>
         ))}
       </div>
-
-      <p
-        style={{
-          marginTop: 12,
-          fontSize: 14,
-          lineHeight: 1.55,
-          color: "var(--text-secondary)",
-        }}
-      >
-        Parakeet TDT 0.6B v2 is CC-BY-4.0. Attribution is required, and this
-        page is where it lives.
-      </p>
 
       {/* ---- teams ---- */}
       <div

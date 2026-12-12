@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.1.9 — everything the UI claimed now works
+
+### Fixed
+
+- **The app froze whenever you stopped dictating.** `start/stop/cancel_dictation`
+  blocked Tauri's main thread for the whole ASR pass; they now run on a worker.
+- **The built-in recogniser never produced text.** Its PowerShell loop threw at
+  end-of-file and discarded every word. It now stops cleanly, and an existing
+  stale script is replaced on launch.
+- **A failed injection lost the transcript.** The text is now saved to History
+  and copied to the clipboard before the error is shown.
+- **Onboarding's mic test was a timer that always said “heard clearly”.** It now
+  records for real, reports dBFS, and the chosen microphone is saved.
+- **Profiles and per-app overrides were decorative.** Dictation now uses the
+  saved profile, its toggles, and the app override.
+- **“Delete everything” only deleted history.** It now clears vocabulary,
+  snippets, overrides, known apps and settings too.
+- **Launch at login and the sound cue were stored but never acted on.** Both are
+  wired; the Run key follows the toggle.
+- **Model checksums are pinned** (whisper.cpp v1.9.2, base/small/tiny). Models
+  now installs the runtime plus base only; the unused Silero download is gone.
+- **Models no longer freezes the window** while hashing installed files.
+- **The idle pill is click-through**, and its native window shrinks as soon as
+  the webview returns to idle.
+- History entries can be pinned and deleted individually; pinned takes are kept
+  past the retention window. Take ids no longer collide every 27.8 hours.
+- The fake update check and the auto-learn / tone controls are gone, because
+  neither was implemented. About shows the real version and only real credits.
+- Theme changes now reach every window, including the overlay.
+
 ## 0.1.8 — standard window controls, and a real quit
 
 ### Changed

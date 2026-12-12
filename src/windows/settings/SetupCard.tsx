@@ -31,7 +31,7 @@ export function SetupCard({ onGo }: { onGo: (pane: PaneId) => void }) {
       .then(([runtime, terms, history]) => {
         if (!alive) return;
         setState({
-          whisper: runtime.whisper === true || runtime.engine !== "windows-speech",
+          whisper: runtime.whisper === true,
           words: terms.length > 0,
           dictations: history.length > 0,
         });

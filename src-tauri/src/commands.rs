@@ -51,10 +51,25 @@ pub fn save_settings(
 
     next.validate().map_err(|e| e.to_string())?;
 
-    {
+    let launch_changed = {
         let mut s = lock(&state)?;
+        let launch_changed = s.settings.launch_at_login != next.launch_at_login;
+        let retention_changed = s.settings.retention_days.days() != next.retention_days.days();
         s.settings = next.clone();
         s.save_settings();
+        if retention_changed {
+            let days = next.retention_days.days();
+            aethr_core::history::prune(&mut s.dictations, crate::state::now_ms(), days);
+            s.save_history();
+        }
+        launch_changed
+    };
+
+    // Outside the lock: the registry write must never block the UI.
+    if launch_changed {
+        if let Err(message) = crate::platform::startup::set_enabled(next.launch_at_login) {
+            let _ = app.emit("aethr://hotkey-error", message);
+        }
     }
 
     // Applied outside the lock: rebinding waits for the hotkey thread to confirm.
@@ -125,6 +140,32 @@ pub fn clear_history(state: State<'_, Shared>) -> Result<(), String> {
     let mut s = lock(&state)?;
     s.dictations.clear();
     s.save_history();
+    Ok(())
+}
+
+/// The Privacy pane's "Delete everything": history, vocabulary, snippets,
+/// per-app overrides and settings. Downloaded models are left alone — they are
+/// expensive to fetch and contain nothing personal.
+#[tauri::command]
+pub fn delete_everything(app: tauri::AppHandle, state: State<'_, Shared>) -> Result<(), String> {
+    {
+        let mut s = lock(&state)?;
+        s.dictations.clear();
+        s.terms.clear();
+        s.snippets.clear();
+        s.app_overrides.clear();
+        s.known_apps.clear();
+        s.settings = Settings::default();
+        s.save_settings();
+        s.save_history();
+        s.save_terms();
+        s.save_snippets();
+        s.save_apps();
+    }
+
+    // The trigger may have changed with the settings reset.
+    crate::apply_hotkeys(&app);
+    let _ = app.emit("aethr://settings-changed", ());
     Ok(())
 }
 
@@ -339,37 +380,49 @@ pub fn get_context(state: State<'_, Shared>) -> ForegroundContext {
 /* Dictation                                                           */
 /* ------------------------------------------------------------------ */
 
+// These four are async on purpose. Tauri runs synchronous commands on the main
+// thread, which also pumps every window: a synchronous `stop` froze the whole
+// app for the length of the ASR pass (up to the 60 s sidecar timeout).
 #[tauri::command]
-pub fn start_dictation(app: tauri::AppHandle) -> bool {
-    crate::pipeline::start(&app)
+pub async fn start_dictation(app: tauri::AppHandle) -> bool {
+    tauri::async_runtime::spawn_blocking(move || crate::pipeline::start(&app))
+        .await
+        .unwrap_or(false)
 }
 
 #[tauri::command]
-pub fn stop_dictation(app: tauri::AppHandle) -> bool {
-    crate::pipeline::stop(&app)
+pub async fn stop_dictation(app: tauri::AppHandle) -> bool {
+    tauri::async_runtime::spawn_blocking(move || crate::pipeline::stop(&app))
+        .await
+        .unwrap_or(false)
 }
 
 #[tauri::command]
-pub fn cancel_dictation(app: tauri::AppHandle) -> bool {
-    crate::pipeline::cancel(&app)
+pub async fn cancel_dictation(app: tauri::AppHandle) -> bool {
+    tauri::async_runtime::spawn_blocking(move || crate::pipeline::cancel(&app))
+        .await
+        .unwrap_or(false)
 }
 
 #[tauri::command]
 pub fn is_recording(app: tauri::AppHandle) -> bool {
     use tauri::Manager;
-    let rec = app.state::<crate::pipeline::Recorder>();
-    let shared = rec.shared();
-    let guard = shared.lock();
-    guard.map(|g| g.is_recording()).unwrap_or(false)
+    app.try_state::<crate::pipeline::Recorder>()
+        .and_then(|rec| rec.shared().lock().ok().map(|g| g.is_recording()))
+        .unwrap_or(false)
 }
 
 /* ------------------------------------------------------------------ */
 /* Models                                                              */
 /* ------------------------------------------------------------------ */
 
+/// Hashing installed models reads hundreds of megabytes, so it runs on a
+/// worker thread instead of Tauri's main thread (which pumps the UI).
 #[tauri::command]
-pub fn model_status() -> Vec<aethr_models::ModelStatus> {
-    aethr_models::status(&models_dir())
+pub async fn model_status() -> Vec<aethr_models::ModelStatus> {
+    tauri::async_runtime::spawn_blocking(|| aethr_models::status(&models_dir()))
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -399,8 +452,19 @@ pub fn model_runtime(app: tauri::AppHandle) -> Value {
     };
     let engine = guard.engine_name().to_string();
     let ready = guard.engine_ready();
-    let message = if ready {
-        "Windows Speech Recognition is ready. Nothing is downloaded, nothing is sent."
+    let whisper = crate::pipeline::whisper_installed();
+    // The SAPI sidecar reports its executable stem ("powershell"); the UI and
+    // the onboarding checklist mean "the Windows recogniser" when they say
+    // "windows-speech".
+    let engine = if engine == "powershell" {
+        "windows-speech".to_string()
+    } else {
+        engine
+    };
+    let message = if whisper {
+        "Whisper is ready. Nothing is downloaded, nothing is sent.".to_string()
+    } else if ready {
+        "Using the built-in Windows recogniser. Whisper is more accurate — install it in Models."
             .to_string()
     } else {
         "No recognizer is available on this account. Download a model in Models, or install a Windows speech language pack."
@@ -409,7 +473,7 @@ pub fn model_runtime(app: tauri::AppHandle) -> Value {
     serde_json::json!({
         "engine": engine,
         "ready": ready,
-        "whisper": crate::pipeline::whisper_installed(),
+        "whisper": whisper,
         "message": message
     })
 }
@@ -591,6 +655,15 @@ pub fn quit_app(app: tauri::AppHandle) {
 }
 
 #[tauri::command]
+pub fn set_overlay_phase(app: tauri::AppHandle, phase: String) -> Result<(), String> {
+    // The webview owns the visual phase after the Rust event has settled (e.g.
+    // "done" -> "idle" on a timer). It has to tell us so the native window
+    // shrinks and goes click-through at the same moment.
+    crate::resize_overlay(&app, &phase);
+    Ok(())
+}
+
+#[tauri::command]
 pub fn set_overlay_visible(app: tauri::AppHandle, visible: bool) -> Result<(), String> {
     use tauri::Manager;
     app.state::<crate::OverlayVisibility>()
@@ -628,6 +701,11 @@ pub fn complete_onboarding(app: tauri::AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn inject_text(text: String) -> Result<(), String> {
+    // Same guard as the dictation path: a compromised renderer must not be
+    // able to type into a password box.
+    if crate::platform::inject::is_password_field() {
+        return Err("That's a password field — Aethr won't type here.".into());
+    }
     crate::platform::inject::type_text(&text)
 }
 
@@ -641,5 +719,7 @@ fn now_ms() -> i64 {
 }
 
 fn now_id() -> String {
-    format!("{}", now_ms() % 100_000_000)
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("{}-{seq}", now_ms())
 }

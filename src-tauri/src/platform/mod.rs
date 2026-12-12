@@ -3,8 +3,10 @@
 //! `Err`/`None` — never a panic (G3: degrade, never block).
 
 pub mod context;
+pub mod feedback;
 pub mod hotkey;
 pub mod inject;
+pub mod startup;
 pub mod uia;
 
 /// Key-event modifier bits for `RegisterHotKey`, mirroring the TS modifier set.

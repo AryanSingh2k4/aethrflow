@@ -181,7 +181,7 @@ impl Default for Settings {
             show_overlay_previews: true,
             auto_dictionary: true,
             edition: Edition::Beta,
-            version: "0.1.8".to_string(),
+            version: "0.1.9".to_string(),
         }
     }
 }
@@ -325,7 +325,7 @@ mod tests {
         "showOverlayPreviews": true,
         "autoDictionary": true,
         "edition": "beta",
-        "version": "0.1.8"
+        "version": "0.1.9"
     }"#;
 
     #[test]
@@ -386,7 +386,7 @@ mod tests {
 
     #[test]
     fn validate_version_is_semverish() {
-        for good in ["0.1.8", "1.0.0", "10.20.30", " 0.1.0 "] {
+        for good in ["0.1.9", "1.0.0", "10.20.30", " 0.1.0 "] {
             let s = Settings {
                 version: good.to_string(),
                 ..Settings::default()

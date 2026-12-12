@@ -73,6 +73,14 @@ impl AppState {
             let _ = std::fs::write(&design_marker, b"1");
         }
 
+        // The About page and the Home footer read this from settings. A file
+        // written by an older build must not keep claiming the old version.
+        let build_version = env!("CARGO_PKG_VERSION").to_string();
+        if settings.version != build_version {
+            settings.version = build_version;
+            let _ = persist::save("settings.json", &settings);
+        }
+
         // Repair keys that a previous build could save wrongly. Onboarding used
         // to store `{ mods: [], key: "Right Ctrl" }` as the *toggle* hotkey;
         // with an unknown key name that silently became a bare spacebar. Fix it
@@ -213,7 +221,13 @@ fn load_history() -> Vec<Dictation> {
     let days = persist::load::<Settings>("settings.json")
         .map(|s| s.retention_days.days())
         .unwrap_or_else(|_| Settings::default().retention_days.days());
+    let before = rows.len();
     aethr_core::history::prune(&mut rows, now_ms(), days);
+    if rows.len() != before {
+        // Write the pruned list back: otherwise expired entries stay on disk
+        // until the next dictation, which breaks the retention promise.
+        let _ = persist::save("history.json", &rows);
+    }
     rows
 }
 

@@ -127,7 +127,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showOverlayPreviews: true,
   autoDictionary: true,
   edition: "beta",
-  version: "0.1.8",
+  version: "0.1.9",
 };
 
 export const MOCK_DICTATIONS: Dictation[] = [

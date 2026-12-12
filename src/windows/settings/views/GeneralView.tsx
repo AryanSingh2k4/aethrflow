@@ -1,6 +1,6 @@
 import * as React from "react";
 import { motion } from "framer-motion";
-import { ShieldAlert } from "lucide-react";
+import { ChevronDown, ShieldAlert } from "lucide-react";
 
 import {
   Button,
@@ -30,6 +30,18 @@ const PTT_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
   { value: "F9", label: "F9" },
   { value: "CapsLock", label: "Caps Lock" },
 ];
+
+const RETENTION_OPTIONS = [
+  { value: "7", label: "7 days" },
+  { value: "30", label: "30 days" },
+  { value: "90", label: "90 days" },
+  { value: "0", label: "Forever" },
+] as const;
+
+const OPTION_STYLE: React.CSSProperties = {
+  background: "var(--linen)",
+  color: "var(--ink)",
+};
 
 const KEY_FROM_CODE: Record<string, string> = {
   Space: "Space",
@@ -78,8 +90,8 @@ function errorText(error: unknown, fallback: string): string {
   return fallback;
 }
 
-/* The Settings type only knows "ink" | "paper" today. Light and System both
-   map to paper until the type carries a real system option. */
+/* The Settings type only carries "ink" | "paper"; the UI also offers System,
+   which resolves through prefers-color-scheme. */
 type ThemeChoice = "light" | "dark" | "system";
 
 const LEAD: React.CSSProperties = {
@@ -184,6 +196,68 @@ function Loading() {
   );
 }
 
+/* Native select, dressed as a quiet bordered control, for history retention. */
+function RetentionSelect({
+  value,
+  onChange,
+}: {
+  value: Settings["retentionDays"];
+  onChange: (next: Settings["retentionDays"]) => void;
+}) {
+  const [focused, setFocused] = React.useState(false);
+
+  return (
+    <span style={{ position: "relative", flexShrink: 0 }}>
+      <select
+        aria-label="Keep history for"
+        value={String(value)}
+        onChange={(e) =>
+          onChange(Number(e.target.value) as Settings["retentionDays"])
+        }
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        style={{
+          appearance: "none",
+          WebkitAppearance: "none",
+          height: 34,
+          padding: "0 28px 0 12px",
+          borderRadius: 12,
+          background: "transparent",
+          border: `1px solid ${
+            focused ? "var(--line-strong)" : "var(--line)"
+          }`,
+          color: "var(--text-primary)",
+          fontSize: 14,
+          fontWeight: 500,
+          lineHeight: 1,
+          cursor: "pointer",
+          outline: "none",
+          transition: "border-color 220ms var(--ease-out)",
+        }}
+      >
+        {RETENTION_OPTIONS.map((option) => (
+          <option key={option.value} value={option.value} style={OPTION_STYLE}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+
+      <ChevronDown
+        size={14}
+        aria-hidden
+        style={{
+          position: "absolute",
+          right: 10,
+          top: "50%",
+          transform: "translateY(-50%)",
+          color: "var(--text-tertiary)",
+          pointerEvents: "none",
+        }}
+      />
+    </span>
+  );
+}
+
 export function GeneralView() {
   const toast = useToast();
   const [settings, setSettings] = React.useState<Settings | null>(null);
@@ -235,12 +309,26 @@ export function GeneralView() {
 
   const chooseTheme = (choice: ThemeChoice) => {
     setThemeChoice(choice);
-    // The Settings type still only knows "ink" | "paper".
-    // TODO: system — read prefers-color-scheme once the type carries it.
+    // System is resolved (and kept in sync) by the effect below.
+    if (choice === "system") return;
     const next: Settings["theme"] = choice === "dark" ? "ink" : "paper";
     update({ theme: next });
     void bridge.setTheme(next);
   };
+
+  // While "System" is chosen, follow the OS preference and re-apply on change.
+  React.useEffect(() => {
+    if (themeChoice !== "system") return;
+    const query = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => {
+      const resolved: Settings["theme"] = query.matches ? "ink" : "paper";
+      update({ theme: resolved });
+      void bridge.setTheme(resolved);
+    };
+    apply();
+    query.addEventListener("change", apply);
+    return () => query.removeEventListener("change", apply);
+  }, [themeChoice]);
 
   const cancelCapture = React.useCallback(() => {
     setCapturing(false);
@@ -589,24 +677,13 @@ export function GeneralView() {
         </SettingRow>
 
         <SettingRow
-          title="Play a sound when recording stops"
-          desc="A soft cue so you know it heard you."
+          title="Play a sound when Aethr starts and stops"
+          desc="A soft cue so you know when it is listening and when the text lands."
         >
           <Switch
             on={settings.sound}
-            label="Play a sound when recording stops"
+            label="Play a sound when Aethr starts and stops"
             onChange={(sound) => update({ sound })}
-          />
-        </SettingRow>
-
-        <SettingRow
-          title="Auto-learn words from corrections"
-          desc="Fix a name once and Aethr remembers it."
-        >
-          <Switch
-            on={settings.autoDictionary}
-            label="Auto-learn words from corrections"
-            onChange={(autoDictionary) => update({ autoDictionary })}
           />
         </SettingRow>
 
@@ -744,7 +821,7 @@ export function GeneralView() {
                     const result = await bridge.testMic(micId ?? "");
                     setMicReport(
                       result.silent
-                        ? "Silent — check Windows microphone privacy, or pick another device."
+                        ? "Silent — check Windows microphone privacy, or pick another device. Open Settings > Privacy > Microphone and make sure Aethr is allowed."
                         : `Heard you at ${Math.round(result.dbfs)} dBFS (${result.device}).`
                     );
                   } catch (error) {
@@ -790,6 +867,21 @@ export function GeneralView() {
               { value: "system", label: "System" },
             ]}
             onChange={chooseTheme}
+          />
+        </SettingRow>
+      </section>
+
+      {/* ---------------- Privacy ---------------- */}
+      <section style={SECTION}>
+        <h2 style={SECTION_TITLE}>Privacy</h2>
+
+        <SettingRow
+          title="Keep history for"
+          desc="Older dictations are deleted automatically."
+        >
+          <RetentionSelect
+            value={settings.retentionDays}
+            onChange={(retentionDays) => update({ retentionDays })}
           />
         </SettingRow>
       </section>

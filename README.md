@@ -3,8 +3,9 @@
 Offline dictation for Windows. Hold a key, speak, and cleaned-up text appears
 where your cursor is. No account, no upload, no subscription during beta.
 
-**Status: 0.1.1-beta.** Record → recognise → clean → inject works end to end,
-the hotkey can be re-bound without a restart, and installers build. Whisper is
+**Status: 0.1.9-beta.** Record → recognise → clean → inject works end to end,
+the Caps Lock gesture (hold / double-tap / tap) is live, profiles and per-app
+overrides reach the pipeline, and model downloads are hash-pinned. Whisper is
 one click away in Settings → Models; until it is installed the Windows engine
 keeps the app usable with zero downloads.
 
@@ -53,7 +54,7 @@ hotkey ──▶ cpal capture ──▶ energy VAD trim ──▶ recogniser
 | **Licence** — Ed25519 signed files, no activation server, no phone-home | `crates/aethr-licence` | done, 42 tests · unenforced in beta |
 | **Hotkeys** — toggle hotkey re-binds live; Right Ctrl push-to-talk via low-level hook | `src-tauri/src/hotkeys.rs` | done |
 | **Injection** — unicode `SendInput`, chunked for long text; clipboard-paste fallback with restore; UIA password-field guard | `src-tauri/src/platform` | done |
-| **Model downloads** — resumable, SHA-256 verified, one-time | `crates/aethr-models` | done, 18 tests |
+| **Model downloads** — resumable, SHA-256 verified against pinned upstream hashes | `crates/aethr-models` | done, 18 tests |
 | **Runtime** — session machine, profile resolution, history, retention | `crates/aethr-core` | done, 53 tests |
 
 **Which recogniser am I using?** Settings → Models. If Whisper is installed it
@@ -100,7 +101,7 @@ Nothing leaves the machine. The only code that can open a socket is
 `crates/aethr-models`, and it runs only when you press Download. History,
 settings, vocabulary and snippets live in `%APPDATA%\Aethr Flow\`.
 
-## Known limits (0.1.1)
+## Known limits (0.1.9)
 
 - Energy VAD, not Silero — a long continuous tone can be mistaken for room noise.
 - Clipboard-paste mode restores text only; images/files on the clipboard are lost.
@@ -109,9 +110,13 @@ settings, vocabulary and snippets live in `%APPDATA%\Aethr Flow\`.
   engine and the Windows engine is only a zero-download fallback.
 - Tier 1 cleanup needs a sidecar binary in `clean.json`; no model ships with it.
 - Licences are generated and verified but nothing enforces them in beta.
+- Base.en is used when both Base and Small are installed; Small is only picked up
+  when Base is absent.
+- The installer is unsigned, so Windows SmartScreen will warn on first run.
+- There is no automatic update check. Model downloads are the only network use.
 
-**251 tests** across the workspace, **130** of them eval cases against the rules
-engine.
+**252 tests** in the library crates and **20** in the Tauri shell, **130** of them
+eval cases against the rules engine.
 
 ---
 

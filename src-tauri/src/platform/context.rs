@@ -52,13 +52,16 @@ pub struct WorkArea {
 
 #[cfg(target_os = "windows")]
 mod imp {
-    use windows::Win32::Foundation::{CloseHandle, HWND};
+    use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND};
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
+    use windows::Win32::Security::{
+        GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
+    };
     use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-        PROCESS_QUERY_LIMITED_INFORMATION,
+        GetCurrentProcess, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW,
+        PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         GetForegroundWindow, GetWindowThreadProcessId,
@@ -122,8 +125,37 @@ mod imp {
         }
     }
 
-    /// Token elevation differs from the foreground process's token: a mismatch
-    /// means UIPI will eat our input.
+    /// `Some(true)` when this process token is elevated, `Some(false)` when it
+    /// is not, and `None` when the token cannot be opened or queried.
+    fn token_is_elevated(process: HANDLE) -> Option<bool> {
+        unsafe {
+            let mut token = HANDLE::default();
+            if OpenProcessToken(process, TOKEN_QUERY, &mut token).is_err() {
+                return None;
+            }
+
+            let mut elevation = TOKEN_ELEVATION::default();
+            let mut returned = 0u32;
+            let res = GetTokenInformation(
+                token,
+                TokenElevation,
+                Some(&mut elevation as *mut _ as *mut std::ffi::c_void),
+                std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+                &mut returned,
+            );
+            let _ = CloseHandle(token);
+
+            res.ok().map(|_| elevation.TokenIsElevated != 0)
+        }
+    }
+
+    /// True when the foreground process runs at a higher integrity level than
+    /// Aethr, i.e. UIPI will silently eat our synthetic input.
+    ///
+    /// Comparing token elevation (rather than assuming that an openable
+    /// process is fine) is what actually predicts the block: an admin window
+    /// and an unelevated Aethr have different tokens even though both can be
+    /// opened with `PROCESS_QUERY_LIMITED_INFORMATION`.
     pub fn foreground_is_elevated() -> bool {
         unsafe {
             let hwnd: HWND = GetForegroundWindow();
@@ -132,12 +164,30 @@ mod imp {
             }
             let mut pid = 0u32;
             GetWindowThreadProcessId(hwnd, Some(&mut pid));
-            let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            if pid == 0 {
+                return false;
+            }
+
+            let process = match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                Ok(handle) => handle,
                 // A process we cannot even open is almost always protected.
-                return true;
+                Err(_) => return true,
             };
-            let _ = CloseHandle(handle);
-            false
+            let foreground = token_is_elevated(process);
+            let _ = CloseHandle(process);
+
+            let current = token_is_elevated(GetCurrentProcess());
+
+            match (foreground, current) {
+                // Only a mismatch blocks us: an elevated Aethr can type into
+                // an elevated window, and two normal processes are fine.
+                (Some(fg), Some(us)) => fg && !us,
+                // Our own token is unreadable: fall back to the foreground's
+                // elevation alone, which is the conservative reading.
+                (Some(fg), None) => fg,
+                // Never warn when the foreground token cannot be inspected.
+                (None, _) => false,
+            }
         }
     }
 }

@@ -84,7 +84,8 @@ impl AppState {
         // Repair keys that a previous build could save wrongly. Onboarding used
         // to store `{ mods: [], key: "Right Ctrl" }` as the *toggle* hotkey;
         // with an unknown key name that silently became a bare spacebar. Fix it
-        // on load, before anything registers.
+        // on load, before anything registers. The trigger mode is left alone:
+        // Caps Lock push-to-talk is what this build runs.
         let toggle_ok = !settings.hotkey.mods.is_empty()
             && crate::platform::key_to_vk(&settings.hotkey.key).is_some();
         if !toggle_ok {
@@ -95,10 +96,6 @@ impl AppState {
                 ],
                 key: "Space".into(),
             };
-            // Also fall back to the toggle trigger: a corrupt hotkey usually
-            // means the user is stuck in push-to-talk with a key they may not
-            // have. Toggle with Ctrl+Shift+Space works everywhere.
-            settings.mode = aethr_core::settings::TriggerMode::Toggle;
             let _ = persist::save("settings.json", &settings);
         }
         if crate::platform::key_to_vk(&settings.ptt_key).is_none()
@@ -123,6 +120,18 @@ impl AppState {
             settings.mode = aethr_core::settings::TriggerMode::PushToTalk;
             let _ = persist::save("settings.json", &settings);
             let _ = std::fs::write(&caps_marker, b"1");
+        }
+
+        // Caps Lock push-to-talk is the only trigger this build runs. Normalise
+        // *every* load so a stale file (an old "toggle" install) and a reset
+        // ("Delete everything" on an older version) both land here, with the
+        // persisted document matching what the hook actually does.
+        if settings.mode != aethr_core::settings::TriggerMode::PushToTalk
+            || settings.ptt_key != "CapsLock"
+        {
+            settings.mode = aethr_core::settings::TriggerMode::PushToTalk;
+            settings.ptt_key = "CapsLock".into();
+            let _ = persist::save("settings.json", &settings);
         }
 
         let mut bundled = profiles::bundled();

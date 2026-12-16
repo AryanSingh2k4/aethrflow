@@ -532,6 +532,36 @@ fn whisper_available() -> Option<(PathBuf, PathBuf)> {
     Some((exe, models.into_iter().next()?))
 }
 
+/// Seed term that must always survive the prompt: Whisper mangles the product
+/// name when it is not in the decoder's context.
+const PRODUCT_NAME: &str = "Aethr Flow";
+/// How many user vocabulary terms the prompt carries, before the product name.
+const MAX_PROMPT_TERMS: usize = 40;
+
+/// Build the whisper.cpp `--prompt` value: the product name plus the user's
+/// vocabulary, deduped case-insensitively.
+///
+/// `Vocabulary: Aethr Flow, term1, term2.` — whisper.cpp treats the prompt as
+/// ordinary leading text, so a plain list works better than instructions.
+fn vocabulary_prompt(terms: &[String]) -> String {
+    let mut seen = std::collections::HashSet::new();
+    seen.insert(PRODUCT_NAME.to_lowercase());
+    let mut list: Vec<&str> = vec![PRODUCT_NAME];
+
+    for term in terms {
+        if list.len() > MAX_PROMPT_TERMS {
+            break;
+        }
+        let term = term.trim();
+        if term.is_empty() || !seen.insert(term.to_lowercase()) {
+            continue;
+        }
+        list.push(term);
+    }
+
+    format!("Vocabulary: {}.", list.join(", "))
+}
+
 /// Build the recognizer using the current vocabulary as a Whisper prompt.
 ///
 /// Names are where dictation fails first, and a prompt is the cheapest fix
@@ -557,13 +587,10 @@ pub fn build_engine(cfg: &AsrConfig, terms: &[String]) -> Box<dyn Engine> {
                 "en".into(),
             ];
 
-            // Names are where dictation fails first; a prompt is the cheapest
-            // fix. Capped so the argument stays a reasonable length.
-            if !terms.is_empty() {
-                let list: Vec<String> = terms.iter().take(40).cloned().collect();
-                args.push("--prompt".into());
-                args.push(format!("Vocabulary: {}.", list.join(", ")));
-            }
+            // Always seed the prompt with the product name, then whatever the
+            // user added, so the app name stops coming back as "Aether Flow".
+            args.push("--prompt".into());
+            args.push(vocabulary_prompt(terms));
 
             return Box::new(SidecarAsr::new(exe, model, args));
         }
@@ -1030,7 +1057,47 @@ fn now_id() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{now_id, write_script_if_changed};
+    use super::{now_id, vocabulary_prompt, write_script_if_changed};
+
+    #[test]
+    fn prompt_always_carries_the_product_name() {
+        assert_eq!(vocabulary_prompt(&[]), "Vocabulary: Aethr Flow.");
+        assert_eq!(
+            vocabulary_prompt(&["".into(), "   ".into()]),
+            "Vocabulary: Aethr Flow."
+        );
+    }
+
+    #[test]
+    fn prompt_adds_user_terms_deduped_case_insensitively() {
+        let terms = vec![
+            "Kubernetes".to_string(),
+            "kubernetes".to_string(),
+            "gRPC".to_string(),
+            "Aethr Flow".to_string(),
+            "aer flow".to_string(),
+        ];
+        assert_eq!(
+            vocabulary_prompt(&terms),
+            "Vocabulary: Aethr Flow, Kubernetes, gRPC, aer flow."
+        );
+    }
+
+    #[test]
+    fn prompt_caps_user_terms_at_forty() {
+        let terms: Vec<String> = (0..60).map(|i| format!("term{i}")).collect();
+        let prompt = vocabulary_prompt(&terms);
+        let listed: Vec<&str> = prompt
+            .trim_start_matches("Vocabulary: ")
+            .trim_end_matches('.')
+            .split(", ")
+            .collect();
+        assert_eq!(listed.len(), 41, "product name + 40 user terms");
+        assert_eq!(listed[0], "Aethr Flow");
+        assert_eq!(listed[1], "term0");
+        assert_eq!(listed[40], "term39");
+        assert!(!prompt.contains("term40"));
+    }
 
     #[test]
     fn a_stale_sapi_script_is_replaced() {

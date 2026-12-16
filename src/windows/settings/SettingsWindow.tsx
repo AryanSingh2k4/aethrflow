@@ -22,6 +22,7 @@ import {
 import "./settings.css";
 import { Wordmark } from "@/components/brand/Logo";
 import { bridge } from "@/lib/api";
+import type { Settings } from "@/lib/types";
 import { useToast } from "@/components/ui/Toast";
 
 import { HomeView } from "./views/HomeView";
@@ -115,12 +116,39 @@ export function SettingsWindow() {
   const [dark, setDark] = React.useState(true);
   const toast = useToast();
 
-  React.useEffect(() => {
+  const readTheme = React.useCallback(() => {
     bridge
       .getSettings()
-      .then((s) => setDark(s.theme === "ink"))
+      .then((s) => {
+        const prefersDark = window.matchMedia(
+          "(prefers-color-scheme: dark)"
+        ).matches;
+        setDark(s.theme === "ink" || (s.theme === "system" && prefersDark));
+      })
       .catch(() => {});
   }, []);
+
+  React.useEffect(() => {
+    readTheme();
+    if (!bridge.isTauri) return;
+    let alive = true;
+    let off: (() => void) | undefined;
+
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        listen("aethr://settings-changed", () => readTheme())
+      )
+      .then((unlisten) => {
+        if (alive) off = unlisten;
+        else unlisten();
+      })
+      .catch(() => {});
+
+    return () => {
+      alive = false;
+      off?.();
+    };
+  }, [readTheme]);
 
   React.useEffect(() => {
     const onHash = () => setPane(paneFromHash());
@@ -165,7 +193,7 @@ export function SettingsWindow() {
   };
 
   const toggleTheme = async () => {
-    const next = dark ? "paper" : "ink";
+    const next: Settings["theme"] = dark ? "paper" : "ink";
     setDark(!dark);
     try {
       await bridge.saveSettings({ theme: next });

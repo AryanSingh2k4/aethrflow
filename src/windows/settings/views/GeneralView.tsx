@@ -1,35 +1,10 @@
 import * as React from "react";
-import { motion } from "framer-motion";
 import { ChevronDown, ShieldAlert } from "lucide-react";
 
-import {
-  Button,
-  HotkeyKeys,
-  Kbd,
-  Segmented,
-  SettingRow,
-  Switch,
-} from "@/components/ui";
+import { Button, Segmented, SettingRow, Switch } from "@/components/ui";
 import { useToast } from "@/components/ui/Toast";
 import { bridge } from "@/lib/api";
-import { hotkeyLabel } from "@/lib/format";
-import type { HotkeyMod, MicDevice, Settings } from "@/lib/types";
-
-const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
-
-const MOD_LABEL: Record<HotkeyMod, string> = {
-  ctrl: "Ctrl",
-  alt: "Alt",
-  shift: "Shift",
-  win: "Win",
-};
-
-const PTT_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
-  { value: "RightCtrl", label: "Right Ctrl" },
-  { value: "F8", label: "F8" },
-  { value: "F9", label: "F9" },
-  { value: "CapsLock", label: "Caps Lock" },
-];
+import type { MicDevice, Settings } from "@/lib/types";
 
 const RETENTION_OPTIONS = [
   { value: "7", label: "7 days" },
@@ -43,55 +18,8 @@ const OPTION_STYLE: React.CSSProperties = {
   color: "var(--ink)",
 };
 
-const KEY_FROM_CODE: Record<string, string> = {
-  Space: "Space",
-  Enter: "Enter",
-  Tab: "Tab",
-  Escape: "Escape",
-  Backspace: "Backspace",
-  CapsLock: "CapsLock",
-  Insert: "Insert",
-  Delete: "Delete",
-  Home: "Home",
-  End: "End",
-  PageUp: "PageUp",
-  PageDown: "PageDown",
-  ArrowUp: "Up",
-  ArrowDown: "Down",
-  ArrowLeft: "Left",
-  ArrowRight: "Right",
-};
-
-function isModifierCode(code: string): boolean {
-  return /^(Control|Shift|Alt|Meta)(Left|Right)$/.test(code);
-}
-
-function modsFromEvent(event: KeyboardEvent): HotkeyMod[] {
-  const mods: HotkeyMod[] = [];
-  if (event.ctrlKey) mods.push("ctrl");
-  if (event.altKey) mods.push("alt");
-  if (event.shiftKey) mods.push("shift");
-  if (event.metaKey) mods.push("win");
-  return mods;
-}
-
-function keyFromCode(code: string): string | null {
-  const named = KEY_FROM_CODE[code];
-  if (named) return named;
-  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
-  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
-  if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return code;
-  return null;
-}
-
-function errorText(error: unknown, fallback: string): string {
-  if (typeof error === "string" && error.trim()) return error;
-  if (error instanceof Error && error.message.trim()) return error.message;
-  return fallback;
-}
-
-/* The Settings type only carries "ink" | "paper"; the UI also offers System,
-   which resolves through prefers-color-scheme. */
+/* The Settings type carries "ink" | "paper" | "system"; the UI speaks in
+   light/dark words, with System resolved through prefers-color-scheme. */
 type ThemeChoice = "light" | "dark" | "system";
 
 const LEAD: React.CSSProperties = {
@@ -120,11 +48,14 @@ const QUIET: React.CSSProperties = {
 };
 
 /* A plain input meter: ten thin oxblood bars, quiet until you test. */
-const BARS: readonly number[] = [
+const BAR_VARIATION: readonly number[] = [
   0.32, 0.55, 0.8, 0.44, 0.68, 0.38, 0.74, 0.5, 0.62, 0.34,
 ];
 
-function LevelMeter({ active }: { active: boolean }) {
+function LevelMeter({ level, active }: { level: number; active: boolean }) {
+  const value = Math.max(0, Math.min(1, level));
+  const resting = 0.12;
+
   return (
     <span
       className="row"
@@ -136,34 +67,26 @@ function LevelMeter({ active }: { active: boolean }) {
         flexShrink: 0,
       }}
     >
-      {BARS.map((h, i) => (
-        <motion.span
-          key={i}
-          initial={false}
-          animate={
-            active ? { scaleY: [h, Math.min(1, h + 0.42)] } : { scaleY: h }
-          }
-          transition={
-            active
-              ? {
-                  duration: 0.3 + (i % 4) * 0.02,
-                  repeat: Infinity,
-                  repeatType: "reverse",
-                  ease: "easeOut",
-                  delay: i * 0.025,
-                }
-              : { duration: 0.28, ease: EASE }
-          }
-          style={{
-            width: 3,
-            height: 22,
-            borderRadius: 2,
-            background: "var(--oxblood)",
-            opacity: 0.4,
-            transformOrigin: "bottom",
-          }}
-        />
-      ))}
+      {BAR_VARIATION.map((bias, i) => {
+        const height = active
+          ? Math.max(resting, Math.min(1, value * bias * 1.6))
+          : resting;
+        return (
+          <span
+            key={i}
+            style={{
+              width: 3,
+              height: 22,
+              borderRadius: 2,
+              background: "var(--oxblood)",
+              opacity: 0.4,
+              transformOrigin: "bottom",
+              transform: `scaleY(${height})`,
+              transition: "transform 80ms linear",
+            }}
+          />
+        );
+      })}
     </span>
   );
 }
@@ -264,16 +187,10 @@ export function GeneralView() {
   const [mics, setMics] = React.useState<MicDevice[]>([]);
   const [micId, setMicId] = React.useState<string | null>(null);
   const [themeChoice, setThemeChoice] =
-    React.useState<ThemeChoice>("light");
+    React.useState<ThemeChoice>("dark");
   const [testing, setTesting] = React.useState(false);
   const [micReport, setMicReport] = React.useState<string | null>(null);
-  const [capturing, setCapturing] = React.useState(false);
-  const [captureMods, setCaptureMods] = React.useState<HotkeyMod[]>([]);
-  const [captureKey, setCaptureKey] = React.useState<string | null>(null);
-  const [captureHint, setCaptureHint] = React.useState<string | null>(null);
-  const [captureError, setCaptureError] = React.useState<string | null>(null);
-  const [savingHotkey, setSavingHotkey] = React.useState(false);
-  const savingHotkeyRef = React.useRef(false);
+  const [micLevel, setMicLevel] = React.useState(0);
 
   React.useEffect(() => {
     let alive = true;
@@ -283,7 +200,9 @@ export function GeneralView() {
         setSettings(s);
         setMics(devices);
         setMicId(s.micId || (devices.find((d) => d.isDefault) ?? devices[0])?.id || "");
-        setThemeChoice(s.theme === "ink" ? "dark" : "light");
+        setThemeChoice(
+          s.theme === "ink" ? "dark" : s.theme === "paper" ? "light" : "system"
+        );
       })
       .catch(() => {
         if (alive) toast("Aethr couldn't load these settings.", "info");
@@ -292,6 +211,41 @@ export function GeneralView() {
       alive = false;
     };
   }, [toast]);
+
+  // The topbar theme toggle saves settings too; keep this pane's selector in
+  // step with whatever was just persisted.
+  React.useEffect(() => {
+    if (!bridge.isTauri) return;
+    let alive = true;
+    let off: (() => void) | undefined;
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        listen("aethr://settings-changed", () => {
+          bridge
+            .getSettings()
+            .then((s) => {
+              if (!alive) return;
+              setThemeChoice(
+                s.theme === "ink"
+                  ? "dark"
+                  : s.theme === "paper"
+                    ? "light"
+                    : "system"
+              );
+            })
+            .catch(() => {});
+        })
+      )
+      .then((unlisten) => {
+        if (alive) off = unlisten;
+        else unlisten();
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+      off?.();
+    };
+  }, []);
 
   React.useEffect(() => {
     if (!testing) return;
@@ -309,145 +263,32 @@ export function GeneralView() {
 
   const chooseTheme = (choice: ThemeChoice) => {
     setThemeChoice(choice);
-    // System is resolved (and kept in sync) by the effect below.
-    if (choice === "system") return;
-    const next: Settings["theme"] = choice === "dark" ? "ink" : "paper";
+    const next: Settings["theme"] =
+      choice === "dark" ? "ink" : choice === "light" ? "paper" : "system";
     update({ theme: next });
     void bridge.setTheme(next);
   };
 
-  // While "System" is chosen, follow the OS preference and re-apply on change.
+  // Live meter while a test is running; the backend emits ~16 levels a second.
   React.useEffect(() => {
-    if (themeChoice !== "system") return;
-    const query = window.matchMedia("(prefers-color-scheme: dark)");
-    const apply = () => {
-      const resolved: Settings["theme"] = query.matches ? "ink" : "paper";
-      update({ theme: resolved });
-      void bridge.setTheme(resolved);
+    let alive = true;
+    let off: (() => void) | undefined;
+    bridge
+      .onMicLevel((level) => {
+        if (alive) setMicLevel(level);
+      })
+      .then((unlisten) => {
+        if (alive) off = unlisten;
+        else unlisten();
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+      off?.();
     };
-    apply();
-    query.addEventListener("change", apply);
-    return () => query.removeEventListener("change", apply);
-  }, [themeChoice]);
-
-  const cancelCapture = React.useCallback(() => {
-    setCapturing(false);
-    setCaptureMods([]);
-    setCaptureKey(null);
-    setCaptureHint(null);
-    setCaptureError(null);
   }, []);
 
-  const beginCapture = () => {
-    setCaptureMods([]);
-    setCaptureKey(null);
-    setCaptureHint(null);
-    setCaptureError(null);
-    setCapturing(true);
-  };
-
-  const commitHotkey = React.useCallback(
-    async (mods: HotkeyMod[], key: string) => {
-      if (savingHotkeyRef.current) return;
-      savingHotkeyRef.current = true;
-      setSavingHotkey(true);
-      try {
-        const saved = await bridge.saveSettings({ hotkey: { mods, key } });
-        setSettings(saved);
-        setCapturing(false);
-        setCaptureMods([]);
-        setCaptureKey(null);
-        setCaptureHint(null);
-        setCaptureError(null);
-        toast(`Aethr now listens for ${hotkeyLabel({ mods, key })}`);
-      } catch (error) {
-        setCaptureError(
-          errorText(error, "Aethr couldn't save that shortcut.")
-        );
-      } finally {
-        savingHotkeyRef.current = false;
-        setSavingHotkey(false);
-      }
-    },
-    [toast]
-  );
-
-  React.useEffect(() => {
-    if (!capturing) return;
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
-
-      if (savingHotkeyRef.current) return;
-      if (event.code === "Escape") {
-        cancelCapture();
-        return;
-      }
-      if (event.repeat) return;
-
-      const mods = modsFromEvent(event);
-
-      if (isModifierCode(event.code)) {
-        setCaptureMods(mods);
-        setCaptureHint(null);
-        return;
-      }
-
-      const key = keyFromCode(event.code);
-      if (!key) {
-        setCaptureHint("That key can't be used. Try another.");
-        return;
-      }
-
-      setCaptureMods(mods);
-      setCaptureKey(key);
-
-      if (mods.length === 0) {
-        setCaptureError(null);
-        setCaptureHint("Add Ctrl, Alt, or Shift");
-        return;
-      }
-
-      setCaptureHint(null);
-      setCaptureError(null);
-      void commitHotkey(mods, key);
-    };
-
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (!isModifierCode(event.code)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      setCaptureMods(modsFromEvent(event));
-    };
-
-    window.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("keyup", onKeyUp, true);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener("keyup", onKeyUp, true);
-    };
-  }, [capturing, cancelCapture, commitHotkey]);
-
-  const choosePtt = async (value: string, label: string) => {
-    try {
-      const saved = await bridge.saveSettings({ pttKey: value });
-      setSettings(saved);
-      toast(`Hold ${label} to dictate.`);
-    } catch (error) {
-      toast(
-        errorText(error, "Aethr couldn't save that push-to-talk key."),
-        "info"
-      );
-    }
-  };
-
   if (!settings) return <Loading />;
-
-  const modeDesc =
-    settings.mode === "push-to-talk"
-      ? "Hold, double-tap or tap the trigger key."
-      : "Tap to start, tap again to stop. Better for long thoughts.";
 
   return (
     <>
@@ -460,205 +301,23 @@ export function GeneralView() {
       <section style={SECTION}>
         <h2 style={SECTION_TITLE}>Speaking</h2>
 
-        <SettingRow title="Activation mode" desc={modeDesc}>
-          <div
-            className="col"
-            style={{ alignItems: "flex-end", gap: 8 }}
-          >
-            <Segmented
-              value={settings.mode}
-              ariaLabel="Activation mode"
-              options={[
-                { value: "push-to-talk", label: "Push-to-talk" },
-                { value: "toggle", label: "Toggle" },
-              ]}
-              onChange={(mode) => update({ mode })}
-            />
-            <span
-              aria-live="polite"
-              style={{
-                fontSize: 15,
-                lineHeight: 1.5,
-                color: "var(--text-secondary)",
-                textAlign: "right",
-                maxWidth: 320,
-              }}
-            >
-              {settings.mode === "push-to-talk"
-                ? "Hold the push-to-talk key; release to finish."
-                : "Press the shortcut once to start, again to stop."}
-            </span>
-          </div>
-        </SettingRow>
-
-        <div
-          className="setting-row"
-          style={{ opacity: settings.mode === "push-to-talk" ? 0.55 : 1 }}
+        <SettingRow
+          title="Caps Lock"
+          desc="The trigger is fixed to Caps Lock — never a key you type with."
         >
-          <div className="setting-row__text">
-            <span className="setting-row__title">Shortcut</span>
-            <span className="setting-row__desc">
-              Works wherever Aethr can type.
-            </span>
-            {settings.mode === "push-to-talk" && (
-              <span
-                className="setting-row__desc"
-                style={{ color: "var(--text-tertiary)" }}
-              >
-                Only used in toggle mode.
-              </span>
-            )}
-          </div>
-
-          {capturing ? (
-            <div
-              className="col"
-              style={{
-                alignItems: "flex-end",
-                gap: 6,
-                flexShrink: 0,
-                maxWidth: 380,
-              }}
-            >
-              <div
-                className="row wrap"
-                style={{ gap: 8, justifyContent: "flex-end" }}
-              >
-                <span
-                  style={{
-                    fontSize: 15,
-                    color: "var(--text-secondary)",
-                  }}
-                >
-                  Press the new shortcut...
-                </span>
-                {(captureMods.length > 0 || captureKey) && (
-                  <span className="row" style={{ gap: 3 }} aria-hidden>
-                    {captureMods.map((mod) => (
-                      <Kbd key={mod}>{MOD_LABEL[mod]}</Kbd>
-                    ))}
-                    {captureKey && <Kbd>{captureKey}</Kbd>}
-                  </span>
-                )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={savingHotkey}
-                  onClick={cancelCapture}
-                >
-                  Cancel
-                </Button>
-              </div>
-              {captureHint && (
-                <span
-                  aria-live="polite"
-                  style={{
-                    fontSize: 15,
-                    lineHeight: 1.5,
-                    color: "var(--text-tertiary)",
-                    textAlign: "right",
-                  }}
-                >
-                  {captureHint}
-                </span>
-              )}
-              {captureError && (
-                <span
-                  role="alert"
-                  style={{
-                    fontSize: 15,
-                    lineHeight: 1.5,
-                    color: "var(--oxblood)",
-                    textAlign: "right",
-                    maxWidth: 360,
-                  }}
-                >
-                  {captureError}
-                </span>
-              )}
-            </div>
-          ) : (
-            <div className="row gap-3" style={{ flexShrink: 0 }}>
-              <HotkeyKeys hotkey={settings.hotkey} />
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={beginCapture}
-              >
-                Change
-              </Button>
-            </div>
-          )}
-        </div>
-
-        <div
-          className="setting-row"
-          style={{ opacity: settings.mode === "toggle" ? 0.55 : 1 }}
-        >
-          <div className="setting-row__text">
-            <span className="setting-row__title">Push-to-talk key</span>
-            <span className="setting-row__desc">
-              Hold to talk, double-tap for hands-free, tap to stop. Never a typing key.
-            </span>
-            {settings.mode === "toggle" && (
-              <span
-                className="setting-row__desc"
-                style={{ color: "var(--text-tertiary)" }}
-              >
-                Only used in push-to-talk mode.
-              </span>
-            )}
-          </div>
-          <div
-            className="col"
+          <span
             style={{
-              alignItems: "flex-end",
-              gap: 8,
-              flexShrink: 0,
-              maxWidth: 380,
+              fontSize: 15,
+              lineHeight: 1.5,
+              color: "var(--text-secondary)",
+              textAlign: "right",
+              maxWidth: 320,
             }}
           >
-            <div
-              className="row wrap"
-              style={{ gap: 6, justifyContent: "flex-end" }}
-            >
-              {PTT_OPTIONS.map((option) => {
-                const selected = settings.pttKey === option.value;
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    className="chip"
-                    aria-pressed={selected}
-                    onClick={() => void choosePtt(option.value, option.label)}
-                    style={
-                      selected
-                        ? {
-                            borderColor: "var(--oxblood)",
-                            color: "var(--oxblood)",
-                          }
-                        : undefined
-                    }
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
-            <span
-              style={{
-                fontSize: 15,
-                lineHeight: 1.5,
-                color: "var(--text-secondary)",
-                textAlign: "right",
-              }}
-            >
-              No Right Ctrl key on your keyboard? Pick F8.
-            </span>
-          </div>
-        </div>
+            Hold to talk and release to finish. Double-tap for hands-free, then
+            tap once to stop.
+          </span>
+        </SettingRow>
       </section>
 
       {/* ---------------- Behaviour ---------------- */}
@@ -807,7 +466,7 @@ export function GeneralView() {
             >
               <div className="row gap-3" style={{ minWidth: 0 }}>
                 <span className="setting-row__title">Input level</span>
-                <LevelMeter active={testing} />
+                <LevelMeter level={micLevel} active={testing} />
               </div>
               <Button
                 type="button"
@@ -816,6 +475,7 @@ export function GeneralView() {
                 disabled={testing}
                 onClick={async () => {
                   setTesting(true);
+                  setMicLevel(0);
                   setMicReport(null);
                   try {
                     const result = await bridge.testMic(micId ?? "");
@@ -832,6 +492,7 @@ export function GeneralView() {
                     );
                   } finally {
                     setTesting(false);
+                    setMicLevel(0);
                   }
                 }}
               >

@@ -333,8 +333,8 @@ export function PrivacyView() {
         }}
       >
         Delete everything removes your history, vocabulary, snippets, app
-        overrides and settings. Downloaded models stay on disk, so you won’t
-        need to fetch them again.
+        overrides, profile edits and settings. Downloaded models stay on disk,
+        so you won’t need to fetch them again.
       </p>
 
       <p

@@ -232,6 +232,13 @@ export const bridge = {
     return invoke("test_mic", { micId: micId ?? "" });
   },
 
+  /** Live peak level (0..1) emitted while `testMic` is running. */
+  async onMicLevel(cb: (level: number) => void): Promise<() => void> {
+    if (!isTauri) return async () => {};
+    const { listen } = await import("@tauri-apps/api/event");
+    return listen<number>("aethr://mic-level", (e) => cb(e.payload));
+  },
+
   async getContext(): Promise<{
     exe: string | null;
     profile: ProfileId;
@@ -248,8 +255,15 @@ export const bridge = {
 
   async setTheme(theme: Settings["theme"]): Promise<void> {
     // `Settings.theme` predates the design language: "ink" is dark, "paper" is
-    // light. The CSS keys on the words, not the old names.
-    document.documentElement.dataset.theme = theme === "ink" ? "dark" : "light";
+    // light. The CSS keys on the words, not the old names. "system" follows
+    // the OS preference at the moment it is applied.
+    const prefersDark =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const resolved = theme === "system" ? (prefersDark ? "ink" : "paper") : theme;
+    document.documentElement.dataset.theme =
+      resolved === "ink" ? "dark" : "light";
   },
 
   async openSettings(pane?: string): Promise<void> {
@@ -411,18 +425,35 @@ export const bridge = {
   async knownApps(): Promise<import("./types").KnownApp[]> {
     if (!isTauri) {
       return [
-        { exe: "slack", profile: "chat", lastSeen: Date.now() - 26 * 60_000 },
-        { exe: "outlook", profile: "email", lastSeen: Date.now() - 2 * 3_600_000 },
-        { exe: "code", profile: "code", lastSeen: Date.now() - 5 * 3_600_000 },
+        {
+          exe: "slack",
+          profile: "chat",
+          lastSeen: Date.now() - 26 * 60_000,
+          overridden: false,
+        },
+        {
+          exe: "outlook",
+          profile: "email",
+          lastSeen: Date.now() - 2 * 3_600_000,
+          overridden: false,
+        },
+        {
+          exe: "code",
+          profile: "code",
+          lastSeen: Date.now() - 5 * 3_600_000,
+          overridden: false,
+        },
         {
           exe: "obsidian",
           profile: "prose",
           lastSeen: Date.now() - 27 * 3_600_000,
+          overridden: false,
         },
         {
           exe: "windowsterminal",
           profile: "terminal",
           lastSeen: Date.now() - 50 * 3_600_000,
+          overridden: false,
         },
       ];
     }
@@ -432,6 +463,12 @@ export const bridge = {
   async setAppOverride(exe: string, profile: ProfileId | null): Promise<void> {
     if (!isTauri) return;
     return invoke("set_app_override", { exe, profile });
+  },
+
+  /** Drop every per-app override so detection applies again. */
+  async clearAppOverrides(): Promise<void> {
+    if (!isTauri) return;
+    return invoke("clear_app_overrides");
   },
 
   /** Simulated dictation for the onboarding "try it" moment and preview. */

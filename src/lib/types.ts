@@ -71,7 +71,7 @@ export interface Settings {
   launchAtLogin: boolean;
   sound: boolean;
   injection: "type" | "paste";
-  theme: "ink" | "paper";
+  theme: "ink" | "paper" | "system";
   retentionDays: 7 | 30 | 90 | 0;
   showOverlayPreviews: boolean;
   autoDictionary: boolean;
@@ -159,6 +159,7 @@ export interface KnownApp {
   exe: string;
   profile: ProfileId;
   lastSeen: number;
+  overridden: boolean;
 }
 
 export interface ModelProgress {

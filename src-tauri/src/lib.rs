@@ -64,6 +64,18 @@ pub fn apply_hotkeys(app: &tauri::AppHandle) {
     }
 
     let ptt_vk = crate::platform::key_to_vk(&settings.ptt_key);
+    // Defensive: the loader normalises to Caps Lock, but a hand-edited file or
+    // a patch could still name a key Windows cannot listen for. Say so instead
+    // of silently arming nothing.
+    if settings.mode == TriggerMode::PushToTalk && ptt_vk.is_none() {
+        let _ = app.emit(
+            "aethr://hotkey-error",
+            format!(
+                "\"{}\" is not a key Aethr can listen for — choose Caps Lock.",
+                settings.ptt_key
+            ),
+        );
+    }
     crate::platform::hotkey::configure_ptt(
         ptt_vk.unwrap_or(0xA3),
         settings.mode == TriggerMode::PushToTalk && ptt_vk.is_some(),
@@ -126,6 +138,7 @@ pub fn run() {
             commands::open_models_folder,
             commands::known_apps,
             commands::set_app_override,
+            commands::clear_app_overrides,
         ])
         .setup(|app| {
             // The recognizer is built once and shared by the hotkey loop and
@@ -190,7 +203,7 @@ pub(crate) fn reveal_overlay(app: &tauri::AppHandle, phase: &str) {
     position_overlay(app, phase);
     if let Some(win) = app.get_webview_window("overlay") {
         let _ = win.set_focusable(false);
-        let _ = win.set_ignore_cursor_events(phase == "idle");
+        let _ = win.set_ignore_cursor_events(!overlay_interactive(phase));
         let _ = win.show();
     }
 }
@@ -200,7 +213,7 @@ pub(crate) fn maybe_reveal_overlay(app: &tauri::AppHandle, phase: &str) {
     if app.state::<OverlayVisibility>().0.load(Ordering::SeqCst) {
         if let Some(win) = app.get_webview_window("overlay") {
             let _ = win.set_focusable(false);
-            let _ = win.set_ignore_cursor_events(phase == "idle");
+            let _ = win.set_ignore_cursor_events(!overlay_interactive(phase));
             let _ = win.show();
         }
     }
@@ -209,9 +222,10 @@ pub(crate) fn maybe_reveal_overlay(app: &tauri::AppHandle, phase: &str) {
 pub(crate) fn resize_overlay(app: &tauri::AppHandle, phase: &str) {
     position_overlay(app, phase);
     if let Some(win) = app.get_webview_window("overlay") {
-        // The idle pill must never eat a click meant for the app underneath.
-        // Live phases keep pointer events so Stop/Cancel can be pressed.
-        let _ = win.set_ignore_cursor_events(phase == "idle");
+        // Only live phases with usable controls accept the pointer. The bar
+        // floats over other apps: a transcribing or done pill must never eat a
+        // click meant for the window underneath.
+        let _ = win.set_ignore_cursor_events(!overlay_interactive(phase));
         let _ = win.set_focusable(false);
     }
 }
@@ -248,9 +262,21 @@ fn position_overlay(app: &tauri::AppHandle, phase: &str) {
 fn overlay_size(phase: &str) -> (f64, f64) {
     match phase {
         "idle" => (76.0, 22.0),
-        "recording" => (156.0, 36.0),
+        // The frontend reports "listening" while the microphone is live, so it
+        // has to match "recording"; otherwise the pill opens at the long
+        // transcription width.
+        "recording" | "listening" => (156.0, 36.0),
         _ => (250.0, 36.0),
     }
+}
+
+/// Whether the native overlay window should accept mouse input for `phase`.
+///
+/// Only phases whose buttons are usable need the pointer. Everything else —
+/// idle, and the transient transcribing/formatting/cleaning/done states — is
+/// click-through so the floating bar never steals a click from another app.
+fn overlay_interactive(phase: &str) -> bool {
+    matches!(phase, "recording" | "listening" | "error" | "blocked")
 }
 
 fn overlay_position(
@@ -272,7 +298,36 @@ fn overlay_position(
 
 #[cfg(test)]
 mod overlay_placement_tests {
-    use super::{overlay_position, platform::context::WorkArea};
+    use super::{overlay_interactive, overlay_position, overlay_size, platform::context::WorkArea};
+
+    #[test]
+    fn listening_uses_the_compact_recording_width() {
+        assert_eq!(overlay_size("recording"), (156.0, 36.0));
+        assert_eq!(overlay_size("listening"), (156.0, 36.0));
+        assert_eq!(overlay_size("idle"), (76.0, 22.0));
+        assert_eq!(overlay_size("transcribing"), (250.0, 36.0));
+        assert_eq!(overlay_size("done"), (250.0, 36.0));
+    }
+
+    #[test]
+    fn only_live_and_actionable_phases_take_pointer_input() {
+        for phase in ["recording", "listening", "error", "blocked"] {
+            assert!(overlay_interactive(phase), "{phase} should be clickable");
+        }
+        for phase in [
+            "idle",
+            "transcribing",
+            "formatting",
+            "cleaning",
+            "done",
+            "",
+        ] {
+            assert!(
+                !overlay_interactive(phase),
+                "{phase} must be click-through"
+            );
+        }
+    }
 
     #[test]
     fn centers_above_work_area_with_negative_monitor_origin_and_dpi_gap() {

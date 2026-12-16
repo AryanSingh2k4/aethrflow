@@ -3,11 +3,11 @@
 Offline dictation for Windows. Hold a key, speak, and cleaned-up text appears
 where your cursor is. No account, no upload, no subscription during beta.
 
-**Status: 0.1.9-beta.** Record → recognise → clean → inject works end to end,
-the Caps Lock gesture (hold / double-tap / tap) is live, profiles and per-app
-overrides reach the pipeline, and model downloads are hash-pinned. Whisper is
-one click away in Settings → Models; until it is installed the Windows engine
-keeps the app usable with zero downloads.
+**Status: 0.1.10-beta.** Record → recognise → clean → inject works end to end.
+Caps Lock is the only trigger: hold for push-to-talk, double-tap for hands-free,
+tap to end. The Windows built-in recogniser keeps the app usable with zero
+downloads, Whisper Base is the recommended default model, and every model
+download is hash-pinned. Profiles and per-app overrides reach the pipeline.
 
 ---
 
@@ -52,7 +52,7 @@ hotkey ──▶ cpal capture ──▶ energy VAD trim ──▶ recogniser
 | **Diff guard** — rejects any LLM rewrite that invents, reorders or deletes unretracted words | `crates/aethr-diffguard` | done, 28 tests |
 | **Tier 1 cleanup** — optional local LLM sidecar, always gated by the diff guard | `crates/aethr-clean` | done, 23 tests · off by default |
 | **Licence** — Ed25519 signed files, no activation server, no phone-home | `crates/aethr-licence` | done, 42 tests · unenforced in beta |
-| **Hotkeys** — toggle hotkey re-binds live; Right Ctrl push-to-talk via low-level hook | `src-tauri/src/hotkeys.rs` | done |
+| **Hotkeys** — Caps Lock only: hold = push-to-talk, double-tap = hands-free, tap = end; the key is swallowed so caps state never flips | `src-tauri/src/hotkeys.rs` | done |
 | **Injection** — unicode `SendInput`, chunked for long text; clipboard-paste fallback with restore; UIA password-field guard | `src-tauri/src/platform` | done |
 | **Model downloads** — resumable, SHA-256 verified against pinned upstream hashes | `crates/aethr-models` | done, 18 tests |
 | **Runtime** — session machine, profile resolution, history, retention | `crates/aethr-core` | done, 53 tests |
@@ -101,21 +101,21 @@ Nothing leaves the machine. The only code that can open a socket is
 `crates/aethr-models`, and it runs only when you press Download. History,
 settings, vocabulary and snippets live in `%APPDATA%\Aethr Flow\`.
 
-## Known limits (0.1.9)
+## Known limits (0.1.10)
 
+- Microphone capture depends on Windows microphone permission; if the OS blocks
+  access, Aethr records silence and says so.
 - Energy VAD, not Silero — a long continuous tone can be mistaken for room noise.
-- Clipboard-paste mode restores text only; images/files on the clipboard are lost.
+- Clipboard-paste injection restores text only; images/files on the clipboard are lost.
 - UIA password detection is best-effort with a 120 ms budget; it fails open.
-- Parakeet is not wired yet; Whisper (installed in-app) is the recommended
-  engine and the Windows engine is only a zero-download fallback.
+- Parakeet is not wired yet and is not available without a pinned hosted export.
+  Whisper Base is the recommended engine; the Windows engine is a zero-download fallback.
 - Tier 1 cleanup needs a sidecar binary in `clean.json`; no model ships with it.
 - Licences are generated and verified but nothing enforces them in beta.
-- Base.en is used when both Base and Small are installed; Small is only picked up
-  when Base is absent.
 - The installer is unsigned, so Windows SmartScreen will warn on first run.
-- There is no automatic update check. Model downloads are the only network use.
+- There is no auto-update. Model downloads are the only network use.
 
-**252 tests** in the library crates and **20** in the Tauri shell, **130** of them
+**254 tests** in the library crates and **25** in the Tauri shell, **130** of them
 eval cases against the rules engine.
 
 ---

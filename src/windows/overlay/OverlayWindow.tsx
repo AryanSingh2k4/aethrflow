@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Mic, Square, X } from "lucide-react";
+import { Square, X } from "lucide-react";
 
 import "./overlay.css";
 import "@/components/ui/ui.css";
@@ -76,7 +76,8 @@ export function OverlayWindow() {
     Array.from({ length: BAR_COUNT }, () => 0)
   );
 
-  const [mode, setMode] = React.useState<"push-to-talk" | "toggle">("toggle");
+  const [mode, setMode] =
+    React.useState<"push-to-talk" | "toggle">("push-to-talk");
   const [hotkey, setHotkey] = React.useState<Hotkey>({
     mods: ["ctrl", "shift"],
     key: "Space",
@@ -343,22 +344,7 @@ export function OverlayWindow() {
           data-phase={phase}
           role="group"
           aria-label={`Aethr voice bar. ${verb} ${activeKey} to dictate.`}
-          tabIndex={0}
           onClick={mainAction}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && phase === "listening") {
-              event.preventDefault();
-              event.stopPropagation();
-              void cancel();
-            } else if (
-              (event.key === "Enter" || event.key === " ") &&
-              event.target === event.currentTarget &&
-              (phase === "idle" || phase === "listening")
-            ) {
-              event.preventDefault();
-              mainAction();
-            }
-          }}
           onMouseEnter={() => setHover(true)}
           onMouseLeave={() => setHover(false)}
         >
@@ -368,19 +354,6 @@ export function OverlayWindow() {
               <span className="ov-hint" title={`${verb} ${activeKey}`}>
                 Aethr
               </span>
-              {hover && (
-                <button
-                  className="ov-ctl"
-                  title={`Start dictation (${activeKey})`}
-                  aria-label={`Start dictation with ${activeKey}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void start();
-                  }}
-                >
-                  <Mic />
-                </button>
-              )}
             </>
           )}
 

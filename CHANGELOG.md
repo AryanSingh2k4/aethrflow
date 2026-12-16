@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.1.10 — one trigger, real state, no light flash
+
+### Fixed
+
+- **Caps Lock is the only trigger again.** The default mode is push-to-talk and
+  onboarding plus General no longer offer Toggle, Right Ctrl or F8. Existing
+  settings are normalised on launch, so “Delete everything” can no longer leave
+  the app on a Ctrl+Shift+Space toggle.
+- **“Delete everything” now resets custom profiles too**, and removes leftover
+  markers and config files (`overlay-hidden`, `asr.json`, `clean.json`,
+  `startup-error.txt`). Downloaded models are kept.
+- **The overlay no longer blocks clicks.** Its native window matches the
+  listening pill (156×36) and is click-through while transcribing, formatting,
+  cleaning and done. Unreachable idle hover/keyboard controls are gone.
+- **Theme “System” now persists**, resolves and follows OS theme changes in every
+  window, including the overlay and the topbar toggle.
+- **Onboarding mic rating placebo buttons are gone.** General's input meter now
+  shows real microphone level during Test, and an empty microphone state is no
+  longer hidden behind a fake default device.
+- **Apps “Reset all overrides” works across sessions** via a new
+  `clear_app_overrides` command and an `overridden` flag.
+- **Elevated-window detection compares process token elevation**, so the UIPI
+  warning actually fires. `open_url` is restricted to http/https/mailto, a
+  restrictive CSP is in place, and the settings window and HTML boot dark to
+  avoid a light flash.
+- **The Whisper prompt is always seeded with “Aethr Flow”**, which reduces
+  mangling of the product name in transcripts.
+
 ## 0.1.9 — everything the UI claimed now works
 
 ### Fixed

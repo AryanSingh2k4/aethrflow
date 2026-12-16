@@ -46,7 +46,12 @@ pub fn save_settings(
         let s = lock(&state)?;
         let mut value = serde_json::to_value(&s.settings).map_err(|e| e.to_string())?;
         merge(&mut value, patch);
-        serde_json::from_value::<Settings>(value).map_err(|e| e.to_string())?
+        let mut next = serde_json::from_value::<Settings>(value).map_err(|e| e.to_string())?;
+        // Caps Lock push-to-talk is the only trigger this build runs. Keep the
+        // persisted document honest even if an older caller sends other values.
+        next.mode = aethr_core::settings::TriggerMode::PushToTalk;
+        next.ptt_key = "CapsLock".into();
+        next
     };
 
     next.validate().map_err(|e| e.to_string())?;
@@ -144,8 +149,8 @@ pub fn clear_history(state: State<'_, Shared>) -> Result<(), String> {
 }
 
 /// The Privacy pane's "Delete everything": history, vocabulary, snippets,
-/// per-app overrides and settings. Downloaded models are left alone — they are
-/// expensive to fetch and contain nothing personal.
+/// per-app overrides, profile edits and settings. Downloaded models are left
+/// alone — they are expensive to fetch and contain nothing personal.
 #[tauri::command]
 pub fn delete_everything(app: tauri::AppHandle, state: State<'_, Shared>) -> Result<(), String> {
     {
@@ -155,17 +160,34 @@ pub fn delete_everything(app: tauri::AppHandle, state: State<'_, Shared>) -> Res
         s.snippets.clear();
         s.app_overrides.clear();
         s.known_apps.clear();
+        // Profile tuning is user data too: restore the bundled defaults.
+        s.profiles = aethr_core::profiles::bundled();
         s.settings = Settings::default();
         s.save_settings();
         s.save_history();
         s.save_terms();
         s.save_snippets();
         s.save_apps();
+        s.save_profiles();
     }
+
+    // Remove what the JSON reset above cannot: recogniser/cleaner overrides,
+    // the launch-failure note, and the marker that keeps the bar hidden.
+    // `models/` is intentionally untouched.
+    let data_dir = crate::state::persist::data_dir();
+    for name in ["overlay-hidden", "asr.json", "clean.json", "startup-error.txt"] {
+        let _ = std::fs::remove_file(data_dir.join(name));
+    }
+    app.state::<crate::OverlayVisibility>()
+        .0
+        .store(true, std::sync::atomic::Ordering::SeqCst);
 
     // The trigger may have changed with the settings reset.
     crate::apply_hotkeys(&app);
     let _ = app.emit("aethr://settings-changed", ());
+    // A reset install must not be stuck with an invisible bar.
+    crate::reveal_overlay(&app, "idle");
+    let _ = app.emit("aethr://overlay-shown", ());
     Ok(())
 }
 
@@ -284,7 +306,7 @@ pub fn get_stats(state: State<'_, Shared>) -> Result<crate::state::Stats, String
 /// "is the microphone actually working?" — the app otherwise only discovers it
 /// when a dictation comes back empty.
 #[tauri::command]
-pub async fn test_mic(mic_id: Option<String>) -> Result<Value, String> {
+pub async fn test_mic(app: tauri::AppHandle, mic_id: Option<String>) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || -> Result<Value, String> {
         let mut capture = match mic_id.as_deref() {
             Some(id) if !id.is_empty() => aethr_audio::Capture::with_device(id),
@@ -293,8 +315,21 @@ pub async fn test_mic(mic_id: Option<String>) -> Result<Value, String> {
         .map_err(|e| e.to_string())?;
 
         capture.start().map_err(|e| e.to_string())?;
-        std::thread::sleep(std::time::Duration::from_millis(1200));
+
+        // Publish a live level while the sample runs, so the meter moves with
+        // the user's voice instead of sitting at zero until the end.
+        let level = capture.level_watch();
+        let started = std::time::Instant::now();
+        let window = std::time::Duration::from_millis(1200);
+        while started.elapsed() < window {
+            let peak = f32::from_bits(level.swap(0, std::sync::atomic::Ordering::SeqCst));
+            let _ = app.emit("aethr://mic-level", peak);
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+
         let rec = capture.stop().map_err(|e| e.to_string())?;
+        // Settle the meter after the sample window.
+        let _ = app.emit("aethr://mic-level", 0.0f32);
 
         let peak = rec.samples.iter().fold(0f32, |m, x| m.max(x.abs()));
         let dbfs = if peak > 0.0 {
@@ -324,7 +359,9 @@ pub async fn test_mic(mic_id: Option<String>) -> Result<Value, String> {
 
 #[tauri::command]
 pub fn list_mics() -> Result<Vec<MicDevice>, String> {
-    let mut out: Vec<MicDevice> = aethr_audio::list_devices()
+    // No fabricated fallback: an empty list is the truth when Windows reports
+    // no input devices, and it lets the UI show its "no microphone" state.
+    let out: Vec<MicDevice> = aethr_audio::list_devices()
         .unwrap_or_default()
         .into_iter()
         .map(|device| MicDevice {
@@ -333,14 +370,6 @@ pub fn list_mics() -> Result<Vec<MicDevice>, String> {
             is_default: device.is_default,
         })
         .collect();
-
-    if out.is_empty() {
-        out.push(MicDevice {
-            id: String::new(),
-            name: "System default microphone".into(),
-            is_default: true,
-        });
-    }
     Ok(out)
 }
 
@@ -579,6 +608,8 @@ pub struct KnownApp {
     pub exe: String,
     pub profile: aethr_core::profiles::ProfileId,
     pub last_seen: i64,
+    /// True when this exe has a user-chosen profile in `app_overrides`.
+    pub overridden: bool,
 }
 
 #[tauri::command]
@@ -591,6 +622,7 @@ pub fn known_apps(state: State<'_, Shared>) -> Result<Vec<KnownApp>, String> {
             exe: exe.clone(),
             profile: s.resolve_profile(exe),
             last_seen: *last_seen,
+            overridden: s.app_overrides.contains_key(exe),
         })
         .collect();
     rows.sort_by(|a, b| b.last_seen.cmp(&a.last_seen));
@@ -615,6 +647,16 @@ pub fn set_app_override(
             s.app_overrides.remove(&key);
         }
     }
+    s.save_apps();
+    Ok(())
+}
+
+/// Clear every per-app override in one go. Known apps stay, so the Apps pane
+/// keeps its list and simply shows them back on automatic detection.
+#[tauri::command]
+pub fn clear_app_overrides(state: State<'_, Shared>) -> Result<(), String> {
+    let mut s = lock(&state)?;
+    s.app_overrides.clear();
     s.save_apps();
     Ok(())
 }
@@ -644,8 +686,20 @@ pub fn open_settings(app: tauri::AppHandle, pane: Option<String>) -> Result<(), 
 #[tauri::command]
 pub fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
+
+    // Only web and mail links leave the app. A renderer that can call this
+    // command must not be able to hand Windows `file:` or `javascript:`.
+    let trimmed = url.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if !(lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || lower.starts_with("mailto:"))
+    {
+        return Err(format!("Refusing to open unsupported URL: {trimmed}"));
+    }
+
     app.opener()
-        .open_url(url, None::<&str>)
+        .open_url(trimmed.to_string(), None::<&str>)
         .map_err(|e| e.to_string())
 }
 

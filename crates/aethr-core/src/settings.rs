@@ -65,6 +65,8 @@ pub enum Theme {
     Ink,
     /// Light.
     Paper,
+    /// Follow the operating system's light/dark preference.
+    System,
 }
 
 /// Product edition. 0.x is always the free beta.
@@ -170,7 +172,7 @@ impl Default for Settings {
                 mods: vec![HotkeyMod::Ctrl, HotkeyMod::Shift],
                 key: "Space".to_string(),
             },
-            mode: TriggerMode::Toggle,
+            mode: TriggerMode::PushToTalk,
             ptt_key: default_ptt_key(),
             mic_id: String::new(),
             launch_at_login: true,
@@ -311,10 +313,11 @@ mod tests {
     use super::*;
     use serde_json::{json, Value};
 
-    /// Copied verbatim from `DEFAULT_SETTINGS` in `src/lib/mock.ts`.
+    /// Mirrors `DEFAULT_SETTINGS` in `src/lib/mock.ts`. The trigger default is
+    /// push-to-talk: Caps Lock is the only launch gesture.
     const DEFAULTS_JSON: &str = r#"{
         "hotkey": { "mods": ["ctrl", "shift"], "key": "Space" },
-        "mode": "toggle",
+        "mode": "push-to-talk",
         "pttKey": "CapsLock",
         "micId": "",
         "launchAtLogin": true,
@@ -409,7 +412,6 @@ mod tests {
     fn apply_patch_updates_only_present_fields() {
         let mut s = Settings::default();
         let patch: SettingsPatch = serde_json::from_value(json!({
-            "mode": "toggle",
             "sound": true,
             "retentionDays": 90,
             "version": "0.2.0"
@@ -417,13 +419,13 @@ mod tests {
         .unwrap();
 
         s.apply_patch(patch);
-        assert_eq!(s.mode, TriggerMode::Toggle);
         assert!(s.sound);
         assert_eq!(s.retention_days, RetentionDays::Ninety);
         assert_eq!(s.version, "0.2.0");
 
         // Untouched fields keep their defaults.
         assert!(s.launch_at_login);
+        assert_eq!(s.mode, TriggerMode::PushToTalk);
         assert_eq!(s.injection, InjectionMode::Type);
         assert_eq!(s.theme, Theme::Ink);
         assert_eq!(
@@ -471,7 +473,28 @@ mod tests {
             "\"paste\""
         );
         assert_eq!(serde_json::to_string(&Theme::Paper).unwrap(), "\"paper\"");
+        assert_eq!(
+            serde_json::to_string(&Theme::System).unwrap(),
+            "\"system\""
+        );
         assert_eq!(serde_json::to_string(&Edition::Beta).unwrap(), "\"beta\"");
         assert_eq!(serde_json::to_string(&HotkeyMod::Win).unwrap(), "\"win\"");
+    }
+
+    #[test]
+    fn default_trigger_is_caps_lock_push_to_talk() {
+        let defaults = Settings::default();
+        assert_eq!(defaults.mode, TriggerMode::PushToTalk);
+        assert_eq!(defaults.ptt_key, "CapsLock");
+    }
+
+    #[test]
+    fn legacy_toggle_file_still_deserialises() {
+        // Settings files written by older builds must keep loading.
+        let legacy: Settings = serde_json::from_str(
+            &DEFAULTS_JSON.replace("\"push-to-talk\"", "\"toggle\""),
+        )
+        .unwrap();
+        assert_eq!(legacy.mode, TriggerMode::Toggle);
     }
 }

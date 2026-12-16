@@ -22,11 +22,13 @@ interface KnownApp {
   exe: string;
   profile: ProfileId;
   lastSeen: number;
+  overridden: boolean;
 }
 
 interface AppsBridge {
   knownApps(): Promise<KnownApp[]>;
   setAppOverride(exe: string, profile: ProfileId | null): Promise<void>;
+  clearAppOverrides(): Promise<void>;
 }
 
 const api = bridge as unknown as typeof bridge & AppsBridge;
@@ -355,14 +357,17 @@ export function AppsView() {
     (exe) => overrides[exe] !== null && overrides[exe] !== undefined
   );
 
+  const anyOverridden =
+    (apps?.some((app) => app.overridden) ?? false) || overriddenExes.length > 0;
+
   const resetAll = async () => {
-    if (resetting || overriddenExes.length === 0) return;
+    if (resetting || !anyOverridden) return;
     setResetting(true);
 
     try {
-      await Promise.all(
-        overriddenExes.map((exe) => api.setAppOverride(exe, null))
-      );
+      await api.clearAppOverrides();
+      const next = await api.knownApps();
+      setApps(next);
       setOverrides({});
       toast("Every app follows detection again");
     } catch {
@@ -410,7 +415,7 @@ export function AppsView() {
             type="button"
             variant="ghost"
             size="sm"
-            disabled={overriddenExes.length === 0 || resetting}
+            disabled={!anyOverridden || resetting}
             onClick={() => void resetAll()}
             style={{ flexShrink: 0 }}
           >

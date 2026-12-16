@@ -116,7 +116,7 @@ export const DEFAULT_PROFILES: Profile[] = [
 
 export const DEFAULT_SETTINGS: Settings = {
   hotkey: { mods: ["ctrl", "shift"], key: "Space" },
-  mode: "toggle",
+  mode: "push-to-talk",
   pttKey: "CapsLock",
   micId: "",
   launchAtLogin: true,

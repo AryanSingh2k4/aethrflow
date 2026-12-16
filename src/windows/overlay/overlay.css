@@ -43,7 +43,6 @@
   cursor: default;
   outline: none;
 }
-.ov-bar[data-phase="idle"],
 .ov-bar[data-phase="listening"] { cursor: pointer; }
 .ov-bar:focus-visible {
   outline: 2px solid var(--amber);

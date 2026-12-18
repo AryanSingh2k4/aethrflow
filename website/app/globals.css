@@ -43,7 +43,7 @@
 
 html {
   scroll-behavior: smooth;
-  scroll-padding-top: 92px;
+  scroll-padding-top: 100px;
 }
 
 body {
@@ -4032,7 +4032,7 @@ svg {
 
 .story-sticky {
   position: sticky;
-  top: 84px;
+  top: 94px;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -5019,6 +5019,119 @@ svg {
 
   .faq-nav {
     max-height: 224px;
+  }
+}
+
+/* ==========================================================================
+   Header contrast: floating card bar over the paper page
+   ========================================================================== */
+
+.nav {
+  top: 0;
+  padding: 10px 12px;
+  background: var(--paper);
+  border-bottom: 0;
+  box-shadow: none;
+}
+
+.nav.is-scrolled {
+  background: var(--paper);
+  border-bottom-color: transparent;
+  box-shadow: none;
+}
+
+.nav-inner {
+  width: min(1240px, 100%);
+  height: 64px;
+  padding: 0 14px 0 22px;
+  background: var(--card);
+  border: 1px solid rgba(35, 28, 20, 0.38);
+  border-radius: 16px;
+  box-shadow: 4px 4px 0 rgba(35, 28, 20, 0.13);
+  transition:
+    height 0.3s var(--ease),
+    box-shadow 0.3s ease,
+    border-color 0.3s ease;
+}
+
+.nav.is-scrolled .nav-inner {
+  height: 58px;
+  border-color: rgba(35, 28, 20, 0.5);
+  box-shadow: 5px 5px 0 rgba(35, 28, 20, 0.17);
+}
+
+.nav-lockup {
+  height: 27px;
+}
+
+.nav.is-scrolled .nav-lockup {
+  height: 24px;
+}
+
+.nav-links {
+  gap: 4px;
+}
+
+.nav-links a {
+  padding: 8px 12px;
+  border-bottom: 0;
+  border-radius: 9px;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.nav-links a:hover {
+  background: var(--paper-deep);
+  color: var(--ink);
+  border-bottom-color: transparent;
+}
+
+.nav-burger {
+  border-color: var(--line-strong);
+}
+
+@media (max-width: 980px) {
+  .nav {
+    padding: 8px 10px;
+  }
+
+  .nav-inner {
+    width: 100%;
+    height: 58px;
+    padding: 0 10px 0 16px;
+    border-radius: 14px;
+  }
+
+  .nav.is-scrolled .nav-inner {
+    height: 54px;
+  }
+
+  .nav-sheet {
+    top: calc(100% - 2px);
+    left: 10px;
+    right: 10px;
+    padding: 8px 16px 22px;
+    border: 1px solid var(--line-strong);
+    border-radius: 16px;
+    background: var(--card);
+    box-shadow: 6px 6px 0 rgba(35, 28, 20, 0.14);
+  }
+
+  .story-sticky {
+    top: 84px;
+  }
+}
+
+@media (max-width: 560px) {
+  .nav-inner {
+    width: 100%;
+    height: 56px;
+    padding: 0 8px 0 14px;
+  }
+
+  .nav-lockup {
+    height: 25px;
   }
 }
 

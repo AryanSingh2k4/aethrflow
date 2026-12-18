@@ -487,12 +487,6 @@ svg {
   color: var(--ink-2);
 }
 
-.hero-kicker-rule {
-  width: 30px;
-  height: 1px;
-  background: var(--line-strong);
-}
-
 .hero-kicker-version {
   font-family: var(--serif);
   font-size: 19px;
@@ -3308,10 +3302,6 @@ svg {
   .hero-kicker-text {
     font-size: 11.5px;
     letter-spacing: 0.13em;
-  }
-
-  .hero-kicker-rule {
-    width: 18px;
   }
 
   .hero-kicker-version {

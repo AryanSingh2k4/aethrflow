@@ -76,7 +76,6 @@ export default function Home() {
                 ))}
               </span>
               <span className="hero-kicker-text">Offline dictation for Windows</span>
-              <span className="hero-kicker-rule" aria-hidden="true" />
               <span className="hero-kicker-version serif">v{VERSION} beta</span>
             </div>
 

@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.1.12 — full sentences, not just the first word
+
+### Fixed
+
+- **Dictation stopped at the first pause.** `speech_bounds` ended the clip at
+  the first run of 300 ms of silence, so "Hello. [pause] My name is Aryan
+  Singh." was trimmed to "Hello." and Whisper never saw the rest. Trimming now
+  scans the whole take and keeps the span from the first speech frame to the
+  **last**, preserving pauses inside the utterance. Only leading and trailing
+  silence are removed.
+- **The last syllable was clipped on key-up.** Capture now keeps the stream
+  running for a short 180 ms release tail (capped at 600 ms), so the end of the
+  final word is not lost to the release or the device buffer.
+- **VAD calibration could learn speech as room tone.** The detector now follows
+  Hex's pause-segmenter floor logic: DC-removed frame energy, adaptive floor
+  that falls immediately and rises slowly, and a 12 dB speech margin. Speech
+  that starts at sample zero is measured against the quietest frame in the
+  clip, not a fixed opening window. Quiet-take fallback (peak below −48 dBFS)
+  and the "never pass room tone to Whisper" guard are preserved.
+
+### Tests
+
+- Added regressions for speech–pause–speech bounds, speech at sample zero,
+  steady noise rejection, and DC-offset microphones. Verified end to end by
+  trimming a generated "Hello. [900 ms pause] My name is Aryan Singh." WAV
+  with the real Rust trimmer and transcribing it with the bundled
+  `whisper-cli.exe` (base and small models both returned the full sentence;
+  the old trimmer returned only "Hello.").
+
 ## 0.1.11 — paste last, History reading pane, try-it output, Ctrl+K
 
 Parity pass against Hex, plus a few things Hex does not have. Every shortcut

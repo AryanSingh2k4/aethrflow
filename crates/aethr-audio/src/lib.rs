@@ -37,6 +37,11 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+/// Upper bound for a post-release capture tail, so a bad caller can never
+/// hold the microphone open indefinitely.
+const MAX_RELEASE_TAIL: Duration = Duration::from_millis(600);
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::SampleFormat;
@@ -50,8 +55,18 @@ const MAX_RECORDING_SECONDS: usize = 60;
 /// Lower clamp for the VAD noise floor and for measurement of digital silence.
 const MIN_FLOOR_DB: f32 = -90.0;
 
-/// Silence at or below this level is never treated as speech.
-const DEADBAND_DB: f32 = 3.0;
+/// Speech must stand at least this far above the learned noise floor.
+const SPEECH_MARGIN_DB: f32 = 12.0;
+
+/// Absolute minimum for the speech threshold. The adaptive floor still raises
+/// it in a noisy room; this only stops a digitally quiet room from treating
+/// tiny electrical noise as speech.
+const MIN_SPEECH_DB: f32 = -60.0;
+
+/// How fast the adaptive floor may rise per 30 ms frame while loud audio sits
+/// above it (about 2 dB per second). Quiet frames pull the floor down at once,
+/// so a pause after the first word re-anchors it to the room.
+const FLOOR_RISE_DB_PER_FRAME: f32 = 0.06;
 
 /// One captured input device.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -243,67 +258,50 @@ pub trait Vad {
 
 /// RMS-energy voice-activity detector with an adaptive noise floor.
 ///
-/// Each call measures the frame's RMS level in dBFS. The detector learns the
-/// room's noise floor from the first ~200 ms of frames, then tracks it: the
-/// floor drops quickly when the room gets quieter and rises slowly when it
-/// gets louder, and it does not rise while speech is active. Two thresholds
-/// provide hysteresis, so a level hovering near the boundary does not chatter:
+/// The floor logic is adapted from Hex's pause segmenter (MIT, Copyright (c)
+/// 2026 Christopher Langton): each frame is measured
+/// in dBFS after removing its DC offset, the floor starts at the first frame,
+/// drops immediately to any quieter frame, and rises slowly while audio sits
+/// above it. A frame is speech when it clears both `floor + 12 dB` and an
+/// absolute minimum (default `-60 dBFS`, adjustable with
+/// [`with_threshold_db`](Self::with_threshold_db)).
 ///
-/// * speech turns **on** above `floor + 10 dB`;
-/// * speech turns **off** below `floor + 6 dB`.
-///
-/// [`with_threshold_db`](Self::with_threshold_db) additionally clamps the on
-/// threshold to an absolute level (default `-38 dBFS`) so a very quiet room
-/// does not make the detector trigger on almost nothing. The off threshold is
-/// clamped `4 dB` below that, preserving the hysteresis gap.
-///
-/// This is intentionally simple and cheap. PLAN D2 reserves Silero VAD for the
-/// main pipeline; this detector is the dependency-free fallback used for
-/// trimming utterances and for tests.
+/// This is intentionally simple and cheap; Silero remains the long-term plan.
+/// Unlike a fixed calibration window, the floor cannot be pinned at speech
+/// level for the rest of a take after the first word.
 ///
 /// # Limitation
 ///
-/// Calibration assumes the first ~200 ms contain room tone rather than speech,
-/// which holds for push-to-talk after the stream opens. If speech begins at the
-/// very first sample and never pauses, its level is learned as the noise floor
-/// and the utterance is not detected. There is no cheap way to distinguish a
-/// steady tone from steady room noise without spectral analysis; a real VAD
-/// (Silero) replaces this in the ASR path.
+/// If a clip begins mid-speech and never contains a single quieter frame, the
+/// first frame's level becomes the floor and [`is_speech`](Vad::is_speech) does
+/// not fire. [`speech_bounds`] avoids that by estimating the floor over the
+/// whole clip, and the dictation pipeline falls back to the full clip when no
+/// bounds are found, so audio is never dropped because of this.
 #[derive(Debug, Clone)]
 pub struct EnergyVad {
-    /// Frame length the 30 ms default implies, kept for documentation/tests.
+    /// Frame length in samples (30 ms).
     frame_len: usize,
-    /// Absolute minimum on-threshold in dBFS.
+    /// Absolute minimum for the speech threshold in dBFS.
     threshold_db: f32,
     /// Learned noise floor, or `None` until the first frame.
     noise_floor_db: Option<f32>,
-    /// Number of frames used for initial calibration.
-    calibration_frames: u32,
-    /// Frames seen so far (saturates; only compared to calibration).
-    frames_seen: u32,
-    /// Whether speech is currently considered active.
-    active: bool,
 }
 
 impl EnergyVad {
     /// Creates a detector for audio at `sample_rate` Hz.
     ///
-    /// The default on-threshold is `-38 dBFS`; frames are expected to be
+    /// The default minimum threshold is `-60 dBFS`; frames are expected to be
     /// around 30 ms (480 samples at 16 kHz), though any non-empty frame works.
     pub fn new(sample_rate: u32) -> Self {
         let frame_len = ((sample_rate as usize).saturating_mul(30) / 1000).max(1);
         Self {
             frame_len,
-            threshold_db: -38.0,
+            threshold_db: MIN_SPEECH_DB,
             noise_floor_db: None,
-            // ~200 ms of 30 ms frames.
-            calibration_frames: 7,
-            frames_seen: 0,
-            active: false,
         }
     }
 
-    /// Sets the absolute minimum on-threshold in dBFS (default `-38.0`).
+    /// Sets the absolute minimum speech threshold in dBFS (default `-60.0`).
     ///
     /// This is a builder-style setter. Non-finite values are ignored.
     pub fn with_threshold_db(mut self, db: f32) -> Self {
@@ -331,71 +329,59 @@ impl Vad for EnergyVad {
         }
 
         let level = frame_db(frame);
-        let floor = self.noise_floor_db.unwrap_or(level);
-
-        let on_db = (floor + 10.0).max(self.threshold_db);
-        let off_db = (floor + 6.0).max(self.threshold_db - 4.0);
-
-        // Classify with hysteresis *before* adapting the floor, so a loud frame
-        // cannot raise the floor out from under itself.
-        if self.active {
-            if level < off_db {
-                self.active = false;
-            }
-        } else if level > on_db {
-            self.active = true;
+        let floor = match self.noise_floor_db {
+            Some(floor) if level >= floor => floor + FLOOR_RISE_DB_PER_FRAME,
+            _ => level,
         }
+        .clamp(MIN_FLOOR_DB, 0.0);
+        self.noise_floor_db = Some(floor);
 
-        if self.frames_seen < self.calibration_frames {
-            // Start from the quietest frame seen during calibration.
-            let learned = floor.min(level).clamp(MIN_FLOOR_DB, 0.0);
-            self.noise_floor_db = Some(learned);
-            self.frames_seen = self.frames_seen.saturating_add(1);
-        } else {
-            let current = self.noise_floor_db.unwrap_or(floor);
-            let updated = if level < current - DEADBAND_DB {
-                // Fast attack downward: the room got quieter.
-                current + (level - current) * 0.25
-            } else if !self.active && level > current + DEADBAND_DB {
-                // Slow release upward: the room got louder. Never while speech
-                // is active, or the detector would gate itself off mid-utterance.
-                current + (level - current) * 0.01
-            } else {
-                current
-            };
-            self.noise_floor_db = Some(updated.clamp(MIN_FLOOR_DB, 0.0));
-        }
-
-        self.active
+        level > (floor + SPEECH_MARGIN_DB).max(self.threshold_db)
     }
 }
 
-/// RMS level of `frame` in dBFS, clamped to [`MIN_FLOOR_DB`].
+/// DC-removed RMS level of `frame` in dBFS, clamped to [`MIN_FLOOR_DB`].
+///
+/// Some built-in microphones carry a DC offset louder than the speech on them.
+/// Removing the frame mean first keeps that offset from pinning the VAD at the
+/// floor for the whole take (the same fix Hex made for Ryzen digital mics).
 fn frame_db(frame: &[f32]) -> f32 {
     if frame.is_empty() {
         return MIN_FLOOR_DB;
     }
-    let mean_square = frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32;
+    let count = frame.len() as f32;
+    let mean = frame.iter().sum::<f32>() / count;
+    let mean_square = frame
+        .iter()
+        .map(|sample| {
+            let centered = sample - mean;
+            centered * centered
+        })
+        .sum::<f32>()
+        / count;
     if !mean_square.is_finite() || mean_square <= 0.0 {
         return MIN_FLOOR_DB;
     }
     (10.0 * mean_square.log10()).clamp(MIN_FLOOR_DB, 0.0)
 }
 
-/// Finds the speech region of `samples`, trimming leading and trailing silence.
+/// Finds the spoken region of `samples`, trimming only leading and trailing
+/// silence.
 ///
-/// Uses [`EnergyVad`] on 30 ms frames at `sample_rate`. The returned `(start,
-/// end)` are sample indices with `start < end`, padded by 120 ms before the
-/// first speech frame and 250 ms after the last, then clamped to the buffer.
+/// Scans every 30 ms frame from start to finish and returns the span from the
+/// first speech frame to the **last** one, padded by 120 ms before and 250 ms
+/// after and clamped to the buffer. Pauses inside the utterance — however long
+/// — are kept: stopping at the first pause was what reduced "hello, my name is
+/// …" to just "hello".
 ///
-/// `min_silence_ms` is how much continuous silence ends the region; short
-/// pauses are kept inside it. Returns `None` when the buffer is shorter than
-/// 200 ms, when no speech is detected at all, or when `sample_rate` is zero.
-pub fn speech_bounds(
-    samples: &[f32],
-    sample_rate: u32,
-    min_silence_ms: u32,
-) -> Option<(usize, usize)> {
+/// The noise floor is the quietest frame anywhere in the clip, not a fixed
+/// opening calibration window, so speech starting at sample zero cannot be
+/// learned as room tone. Taking the minimum can only make the trim *less*
+/// aggressive when there is a stray dropout; it never cuts speech out.
+/// Returns `None` when the buffer is shorter than 200 ms, when no frame clears
+/// the threshold (callers should keep the whole clip unless it is effectively
+/// silent), or when `sample_rate` is zero.
+pub fn speech_bounds(samples: &[f32], sample_rate: u32) -> Option<(usize, usize)> {
     if sample_rate == 0 || samples.is_empty() {
         return None;
     }
@@ -406,26 +392,27 @@ pub fn speech_bounds(
     }
 
     let frame_len = ((sample_rate as usize).saturating_mul(30) / 1000).max(1);
-    let min_silence_frames =
-        ((min_silence_ms as u64 * sample_rate as u64) / (1000 * frame_len as u64)).max(1) as usize;
+    let frames: Vec<(usize, f32)> = samples
+        .chunks(frame_len)
+        .enumerate()
+        .map(|(index, frame)| (index, frame_db(frame)))
+        .collect();
 
-    let mut vad = EnergyVad::new(sample_rate);
+    let floor = frames
+        .iter()
+        .map(|(_, level)| *level)
+        .fold(f32::INFINITY, f32::min)
+        .clamp(MIN_FLOOR_DB, 0.0);
+    let threshold = (floor + SPEECH_MARGIN_DB).max(MIN_SPEECH_DB);
+
     let mut first_speech: Option<usize> = None;
     let mut last_speech = 0usize;
-    let mut silent_run = 0usize;
-
-    for (index, frame) in samples.chunks(frame_len).enumerate() {
-        if vad.is_speech(frame) {
+    for &(index, level) in &frames {
+        if level > threshold {
             if first_speech.is_none() {
                 first_speech = Some(index);
             }
             last_speech = index;
-            silent_run = 0;
-        } else if first_speech.is_some() {
-            silent_run += 1;
-            if silent_run >= min_silence_frames {
-                break;
-            }
         }
     }
 
@@ -457,6 +444,9 @@ enum Command {
     },
     Stop {
         reply: Sender<Result<Recording, AudioError>>,
+        /// Keep capturing this long after the request arrives, so the last
+        /// syllable is not lost to the release or the device buffer.
+        tail: Duration,
     },
     Shutdown,
 }
@@ -545,8 +535,21 @@ impl Capture {
     /// The last stream failure is also available from
     /// [`last_stream_error`](Self::last_stream_error) after this call.
     pub fn stop(&mut self) -> Result<Recording, AudioError> {
+        self.stop_with_tail(Duration::ZERO)
+    }
+
+    /// Stops capture after letting the stream run for up to `tail`.
+    ///
+    /// Releasing a push-to-talk key often lands while the last word is still
+    /// sounding, and a Bluetooth or shared-mode device buffers tens of
+    /// milliseconds more. Keeping the stream open briefly captures that tail
+    /// instead of clipping the end of the sentence. `tail` is capped at 600 ms.
+    pub fn stop_with_tail(&mut self, tail: Duration) -> Result<Recording, AudioError> {
         let (reply, response) = mpsc::channel();
-        let sent = self.sender.send(Command::Stop { reply });
+        let sent = self.sender.send(Command::Stop {
+            reply,
+            tail: tail.min(MAX_RELEASE_TAIL),
+        });
         self.recording = false;
         if sent.is_err() {
             return Err(AudioError::WorkerStopped);
@@ -743,8 +746,8 @@ impl Worker {
                 Command::Start { reply } => {
                     let _ = reply.send(this.start());
                 }
-                Command::Stop { reply } => {
-                    let _ = reply.send(this.stop());
+                Command::Stop { reply, tail } => {
+                    let _ = reply.send(this.stop(tail));
                 }
                 Command::Shutdown => break,
             }
@@ -778,7 +781,10 @@ impl Worker {
         }
     }
 
-    fn stop(&mut self) -> Result<Recording, AudioError> {
+    fn stop(&mut self, tail: Duration) -> Result<Recording, AudioError> {
+        if !tail.is_zero() && self.recording.load(Ordering::Relaxed) {
+            thread::sleep(tail.min(MAX_RELEASE_TAIL));
+        }
         // Take the lock, then stop the flag, then drain. The callback also
         // checks the flag while holding the lock, so no sample can slip in
         // after the take.
@@ -1125,8 +1131,7 @@ mod tests {
         samples.extend(tone(tone_len, sample_rate, 440.0, -20.0));
         samples.extend(vec![0.0f32; sample_rate as usize - tone_end]);
 
-        let (start, end) =
-            speech_bounds(&samples, sample_rate, 300).expect("tone should be detected");
+        let (start, end) = speech_bounds(&samples, sample_rate).expect("tone should be detected");
 
         let pad_before = sample_rate as usize * 120 / 1000;
         let pad_after = sample_rate as usize * 250 / 1000;
@@ -1158,7 +1163,7 @@ mod tests {
         let mut samples = vec![0.0f32; 800];
         samples.extend(tone(sample_rate as usize - 800, sample_rate, 440.0, -20.0));
 
-        let (start, end) = speech_bounds(&samples, sample_rate, 300).expect("tone detected");
+        let (start, end) = speech_bounds(&samples, sample_rate).expect("tone detected");
         assert_eq!(start, 0, "start padding must clamp at zero");
         assert_eq!(
             end,
@@ -1171,14 +1176,89 @@ mod tests {
     fn speech_bounds_rejects_short_buffers() {
         let sample_rate = 16_000u32;
         let samples = tone(1_000, sample_rate, 440.0, -20.0); // 62.5 ms
-        assert_eq!(speech_bounds(&samples, sample_rate, 300), None);
+        assert_eq!(speech_bounds(&samples, sample_rate), None);
     }
 
     #[test]
     fn speech_bounds_rejects_all_silence() {
         let sample_rate = 16_000u32;
         let samples = vec![0.0f32; sample_rate as usize];
-        assert_eq!(speech_bounds(&samples, sample_rate, 300), None);
+        assert_eq!(speech_bounds(&samples, sample_rate), None);
+    }
+
+    #[test]
+    fn speech_bounds_keeps_phrases_after_a_long_pause() {
+        // Regression for "Hello. [1 s pause] My name is Aryan Singh." being cut
+        // down to "Hello.": a pause inside the take must never end the clip.
+        let sample_rate = 16_000u32;
+        let mut samples = vec![0.0f32; 6_400]; // 0.4 s lead-in
+        samples.extend(tone(4_800, sample_rate, 440.0, -20.0)); // "hello"
+        samples.extend(vec![0.0f32; 16_000]); // 1 s pause
+        let second_start = samples.len();
+        samples.extend(tone(9_600, sample_rate, 520.0, -24.0)); // rest of sentence
+        let second_end = samples.len();
+        samples.extend(vec![0.0f32; 8_000]);
+
+        let (start, end) = speech_bounds(&samples, sample_rate).expect("speech detected");
+        assert!(
+            start <= 6_400,
+            "first phrase starts at 6400, got start {start}"
+        );
+        assert!(
+            end >= second_end,
+            "second phrase ended at {second_end}, got end {end}; bounds {start}..{end} (second starts {second_start})"
+        );
+    }
+
+    #[test]
+    fn speech_bounds_keeps_a_first_word_at_sample_zero() {
+        // Speech that starts before any room tone must not be mistaken for the
+        // noise floor and trimmed off the front.
+        let sample_rate = 16_000u32;
+        let mut samples = tone(4_800, sample_rate, 440.0, -20.0);
+        samples.extend(vec![0.0f32; 8_000]);
+        let second_end = samples.len() + 4_800;
+        samples.extend(tone(4_800, sample_rate, 520.0, -20.0));
+
+        let (start, end) = speech_bounds(&samples, sample_rate).expect("speech detected");
+        assert_eq!(start, 0, "the first phrase began at sample zero");
+        assert!(
+            end >= second_end,
+            "second phrase ended at {second_end}, got end {end}"
+        );
+    }
+
+    #[test]
+    fn speech_bounds_rejects_steady_noise() {
+        let sample_rate = 16_000u32;
+        let mut state = 0x9e37_79b9u32;
+        let noise: Vec<f32> = (0..sample_rate as usize)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let unit = (state >> 8) as f32 / 16_777_216.0;
+                (unit * 2.0 - 1.0) * 0.05
+            })
+            .collect();
+        assert_eq!(speech_bounds(&noise, sample_rate), None);
+    }
+
+    #[test]
+    fn speech_bounds_ignores_a_dc_offset() {
+        // Some built-in microphones add a DC offset louder than the speech;
+        // removing the per-frame mean (as Hex does) keeps it from pinning the
+        // detector at its floor for the whole take.
+        let sample_rate = 16_000u32;
+        let mut samples = vec![0.5f32; 6_400];
+        samples.extend(
+            tone(8_000, sample_rate, 440.0, -20.0)
+                .into_iter()
+                .map(|sample| sample + 0.5),
+        );
+        samples.extend(vec![0.5f32; 8_000]);
+
+        let (start, end) = speech_bounds(&samples, sample_rate).expect("tone detected");
+        assert!(start <= 6_400, "start {start} should include the tone");
+        assert!(end >= 14_400, "end {end} should include the tone");
     }
 
     // -- Capture ------------------------------------------------------------

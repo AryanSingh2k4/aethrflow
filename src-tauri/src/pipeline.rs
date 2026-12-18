@@ -254,20 +254,26 @@ impl Pipeline {
         self.stop_level();
         let started = self.started_at.take().ok_or("not recording")?;
         let cap = self.capture.as_mut().ok_or("no capture device")?;
-        let rec = cap.stop().map_err(|e| e.to_string())?;
+        // Keep capturing for a moment after key-up so the last syllable is not
+        // clipped by the release or the device buffer (Hex's release tail).
+        let rec = cap
+            .stop_with_tail(Duration::from_millis(180))
+            .map_err(|e| e.to_string())?;
 
         if rec.samples.len() < 3_200 {
             return Err("Too short — hold the key a little longer.".into());
         }
 
-        // Trim silence so the recognizer doesn't chew on dead air. If the VAD
-        // finds no speech at all, do not hand the model an empty clip: Whisper
-        // invents a sentence over silence, and we would type it.
-        let samples = match speech_bounds(&rec.samples, 16_000, 300) {
+        // Trim only leading and trailing silence. Pauses inside the take stay
+        // in the clip: the old trim stopped at the first 300 ms pause, which
+        // turned "Hello. [pause] My name is Aryan Singh." into "Hello.".
+        let samples = match speech_bounds(&rec.samples, 16_000) {
             Some((a, b)) if b > a => rec.samples[a..b].to_vec(),
             _ => {
                 // The VAD can miss quiet speech. Only refuse when the clip is
-                // essentially silent — otherwise let the recogniser try.
+                // essentially silent (~-48 dBFS peak): passing room tone to
+                // Whisper makes it invent a sentence, but a quiet microphone
+                // still gets its take recognised from the full clip.
                 let peak = rec.samples.iter().fold(0f32, |m, x| m.max(x.abs()));
                 if peak < 0.004 {
                     return Err("Nothing heard — is the microphone muted?".into());

@@ -35,7 +35,7 @@ const CREDITS: { name: string; licence: string; url: string }[] = [
 ];
 
 export function AboutView() {
-  const [version, setVersion] = React.useState("0.1.11");
+  const [version, setVersion] = React.useState("0.1.12");
 
   React.useEffect(() => {
     let alive = true;

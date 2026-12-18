@@ -3,7 +3,7 @@
 Offline dictation for Windows. Hold a key, speak, and cleaned-up text appears
 where your cursor is. No account, no upload, no subscription during beta.
 
-**Status: 0.1.11-beta.** Record → recognise → clean → inject works end to end.
+**Status: 0.1.12-beta.** Record → recognise → clean → inject works end to end.
 Caps Lock is the only trigger: hold for push-to-talk, double-tap for hands-free,
 tap to end. `Ctrl+Alt+V` pastes your newest dictation again in any app. The
 Windows built-in recogniser keeps the app usable with zero downloads, Whisper
@@ -42,8 +42,8 @@ hotkey ──▶ cpal capture ──▶ energy VAD trim ──▶ recogniser
 
 | Stage | Crate / file | State |
 |---|---|---|
-| **Capture** — device enumeration, N-channel downmix, resample to 16 kHz, 60 s cap | `crates/aethr-audio` | done, 19 tests |
-| **VAD** — adaptive noise floor, 10/6 dB hysteresis, silence trim with padding | `crates/aethr-audio` | done (energy-based; Silero in 0.2.0) |
+| **Capture** — device enumeration, N-channel downmix, resample to 16 kHz, 60 s cap, release tail | `crates/aethr-audio` | done, 24 tests |
+| **VAD** — DC-removed adaptive noise floor, 12 dB margin, full-utterance trim keeping internal pauses, 120/250 ms padding | `crates/aethr-audio` | done (energy-based; Silero in 0.2.0) |
 | **Recognition** — three engines behind one trait | `crates/aethr-asr` | done, 21 tests |
 | ↳ **default once installed:** Whisper via `whisper-cli.exe` | `crates/aethr-asr` + `crates/aethr-models` | one click in Settings → Models |
 | ↳ fallback: Windows Speech Recognition | `src-tauri/src/pipeline.rs` | works with zero downloads, rough accuracy |
@@ -102,18 +102,20 @@ Nothing leaves the machine. The only code that can open a socket is
 `crates/aethr-models`, and it runs only when you press Download. History,
 settings, vocabulary and snippets live in `%APPDATA%\Aethr Flow\`.
 
-## What's new in 0.1.11
+## What's new in 0.1.12
 
-- **Paste last dictation (`Ctrl+Alt+V`)** and **Paste again** from any History
-  row, both through the real injection path with the usual password, elevation
-  and clipboard-fallback guards.
-- **History reading pane**: searchable, profile-filtered list beside the final
-  text, raw transcript, fixes, timing and recogniser.
-- **Profiles → Try it**: run a sentence through the real snippet, vocabulary
-  and profile rules without recording anything.
-- **Settings search (`Ctrl+K`)**: jump to any pane or setting, or run actions.
+- **Full-sentence trimming.** A pause in the middle of a dictation no longer
+  ends the clip: "Hello. [pause] My name is Aryan Singh." is sent to Whisper
+  whole instead of being cut to "Hello."
+- **Release tail.** Capture holds on for 180 ms after key-up so the last
+  syllable is not clipped by the release or the device buffer.
+- **Steadier VAD.** DC-removed frame energy, a Hex-style adaptive noise floor
+  with a 12 dB margin, and whole-clip floor estimation for speech that starts
+  at the first sample.
+- Retains 0.1.11's **Paste last (`Ctrl+Alt+V`)**, History reading pane,
+  Profiles **Try it**, and **Ctrl+K** settings search.
 
-## Known limits (0.1.11)
+## Known limits (0.1.12)
 
 - Microphone capture depends on Windows microphone permission; if the OS blocks
   access, Aethr records silence and says so.
@@ -127,7 +129,7 @@ settings, vocabulary and snippets live in `%APPDATA%\Aethr Flow\`.
 - The installer is unsigned, so Windows SmartScreen will warn on first run.
 - There is no auto-update. Model downloads are the only network use.
 
-**255 tests** in the library crates and **25** in the Tauri shell, **130** of them
+**259 tests** in the library crates and **25** in the Tauri shell, **130** of them
 eval cases against the rules engine.
 
 ---

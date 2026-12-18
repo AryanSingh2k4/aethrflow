@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Lockup } from "./Brand";
 import { WindowsGlyph } from "./Icons";
-import { DOWNLOAD_URL, VERSION } from "@/lib/links";
+import { DOWNLOAD_URL } from "@/lib/links";
 
 const LINKS = [
   { href: "#why", label: "Why Aethr" },
@@ -16,12 +16,29 @@ const LINKS = [
 export default function Nav() {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
+  const progressRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 12);
-    onScroll();
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const doc = document.documentElement;
+      const max = doc.scrollHeight - window.innerHeight;
+      const p = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+      if (progressRef.current) progressRef.current.style.transform = `scaleX(${p})`;
+      setScrolled(window.scrollY > 12);
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+    update();
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    window.addEventListener("resize", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
   }, []);
 
   useEffect(() => {
@@ -33,19 +50,13 @@ export default function Nav() {
 
   return (
     <>
-      <div className="announce">
-        <div className="announce-inner">
-          <span className="announce-dot" aria-hidden="true" />
-          <span>
-            Aethr Flow {VERSION} is in beta — the whole app is free while it lasts.
-          </span>
-          <a href="#beta">What happens at 1.0</a>
-        </div>
+      <div className="scroll-progress" aria-hidden="true">
+        <span ref={progressRef} />
       </div>
 
       <header className={`nav ${scrolled ? "is-scrolled" : ""}`}>
         <div className="nav-inner">
-          <a href="#top" className="nav-brand" aria-label="Aethr Flow — home">
+          <a href="#top" className="nav-brand" aria-label="Aethr Flow, home">
             <Lockup className="nav-lockup" />
           </a>
 
@@ -58,7 +69,12 @@ export default function Nav() {
           </nav>
 
           <div className="nav-actions">
-            <a className="btn btn-ink btn-sm nav-cta" href={DOWNLOAD_URL} target="_blank" rel="noreferrer">
+            <a
+              className="btn btn-ink btn-sm nav-cta"
+              href={DOWNLOAD_URL}
+              target="_blank"
+              rel="noreferrer"
+            >
               <WindowsGlyph />
               Download for Windows
             </a>
@@ -75,10 +91,16 @@ export default function Nav() {
           </div>
         </div>
 
-        <div className={`nav-sheet ${open ? "is-open" : ""}`}>
+        <div className={`nav-sheet ${open ? "is-open" : ""}`} aria-hidden={!open}>
           <nav aria-label="Mobile">
-            {LINKS.map((l) => (
-              <a key={l.href} href={l.href} onClick={() => setOpen(false)}>
+            {LINKS.map((l, i) => (
+              <a
+                key={l.href}
+                href={l.href}
+                style={{ transitionDelay: `${60 + i * 35}ms` }}
+                onClick={() => setOpen(false)}
+                tabIndex={open ? 0 : -1}
+              >
                 {l.label}
               </a>
             ))}
@@ -88,6 +110,7 @@ export default function Nav() {
               target="_blank"
               rel="noreferrer"
               onClick={() => setOpen(false)}
+              tabIndex={open ? 0 : -1}
             >
               <WindowsGlyph />
               Download for Windows

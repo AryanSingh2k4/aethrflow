@@ -224,11 +224,11 @@ export default function HeroDemo() {
                     .filter(Boolean)
                     .join(" ");
                   return (
-                    <span key={`${scenario.id}-${i}`}>
-                      <span className={cls}>
-                        <span className="tok-inner">{tok.raw}</span>
+                    <span key={`${scenario.id}-${i}`} className={cls}>
+                      <span className="tok-inner">
+                        {tok.raw}
+                        {i < scenario.tokens.length - 1 ? " " : ""}
                       </span>
-                      {i < scenario.tokens.length - 1 ? " " : ""}
                     </span>
                   );
                 })

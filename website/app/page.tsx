@@ -1,10 +1,13 @@
+import Announcement from "@/components/Announcement";
 import Nav from "@/components/Nav";
 import HeroDemo from "@/components/HeroDemo";
+import TextRing from "@/components/TextRing";
 import SpeedRace from "@/components/SpeedRace";
-import HowItWorks from "@/components/HowItWorks";
+import ScrollStory from "@/components/ScrollStory";
 import ProfileDemo from "@/components/ProfileDemo";
 import Faq from "@/components/Faq";
 import Reveal from "@/components/Reveal";
+import SplitHeading from "@/components/SplitHeading";
 import { Lockup, Mark } from "@/components/Brand";
 import {
   ArrowDown,
@@ -53,23 +56,10 @@ function ScribbleStar() {
   );
 }
 
-function SparkUnderline() {
-  return (
-    <svg className="spark-underline" viewBox="0 0 240 16" preserveAspectRatio="none" aria-hidden="true">
-      <path
-        d="M4 11C38 4 76 5 112 8c36 3 78 5 124-3"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="4"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
 export default function Home() {
   return (
     <>
+      <Announcement />
       <Nav />
       <main id="top">
         {/* ---------------------------------------------------------------- HERO */}
@@ -88,18 +78,17 @@ export default function Home() {
               <span className="eyebrow-beta">v{VERSION} beta</span>
             </div>
 
-            <h1 className="hero-title serif">
-              Say it messy.
-              <br />
-              <span className="hero-title-em">
-                Get it <em>clean.</em>
-                <SparkUnderline />
-              </span>
-            </h1>
+            <SplitHeading
+              as="h1"
+              className="hero-title"
+              lines={["Say it messy.", "Get it *clean.*"]}
+              immediate
+              baseDelay={140}
+            />
 
             <p className="hero-sub">
               Hold <Keycap>Caps Lock</Keycap>, say what you mean, and watch the ums, stutters and
-              second thoughts fold away. Clean text lands at your cursor — and your voice never
+              second thoughts fold away. Clean text lands at your cursor, and your voice never
               leaves your PC.
             </p>
 
@@ -130,74 +119,54 @@ export default function Home() {
               <HeroDemo />
             </div>
           </div>
+        </section>
 
-          <div className="apps-strip" aria-label="Apps Aethr Flow types into">
-            <div className="apps-label mono-label">Types into</div>
-            <div className="marquee">
-              <div className="marquee-track">
-                {[0, 1].map((copy) => (
-                  <div className="marquee-group" key={copy} aria-hidden={copy === 1}>
-                    {APPS.map((app) => (
-                      <span className="marquee-item serif" key={`${copy}-${app}`}>
-                        {app}
-                        <ScribbleStar />
-                      </span>
-                    ))}
-                  </div>
-                ))}
-              </div>
+        {/* ---------------------------------------------------------- TEXT RING */}
+        <TextRing />
+
+        {/* ------------------------------------------------------------ APPS STRIP */}
+        <div className="apps-strip" aria-label="Apps Aethr Flow types into">
+          <div className="apps-label mono-label">Types into</div>
+          <div className="marquee">
+            <div className="marquee-track">
+              {[0, 1].map((copy) => (
+                <div className="marquee-group" key={copy} aria-hidden={copy === 1}>
+                  {APPS.map((app) => (
+                    <span className="marquee-item serif" key={`${copy}-${app}`}>
+                      {app}
+                      <ScribbleStar />
+                    </span>
+                  ))}
+                </div>
+              ))}
             </div>
           </div>
-        </section>
+        </div>
 
         {/* ----------------------------------------------------------------- WHY */}
         <section id="why" className="section why">
-          <div className="container why-grid">
-            <Reveal className="why-copy">
-              <p className="kicker">
-                <span>01</span> Why voice
-              </p>
-              <h2 className="h2 serif">
-                Your hands top out around 40 words a minute. Your mouth is <em>already</em> at
-                150.
-              </h2>
-              <p className="lede">
-                Dictation isn’t a novelty. For long emails, notes, PR descriptions and replies,
-                talking is simply faster — as long as the words arrive clean, in the right app,
-                without a tidy-up pass afterwards.
-              </p>
-              <ul className="why-points">
-                <li>
-                  <span className="point-mark">
-                    <Tick />
-                  </span>
-                  <span>
-                    <strong>Clean on arrival.</strong> Fillers, stutters and retractions are gone
-                    before the text is typed.
-                  </span>
-                </li>
-                <li>
-                  <span className="point-mark">
-                    <Tick />
-                  </span>
-                  <span>
-                    <strong>Already in your hands.</strong> The trigger is Caps Lock — a key your
-                    pinky already knows.
-                  </span>
-                </li>
-                <li>
-                  <span className="point-mark">
-                    <Tick />
-                  </span>
-                  <span>
-                    <strong>No clean-up lap.</strong> What lands in the field is what you’d have
-                    typed carefully.
-                  </span>
-                </li>
-              </ul>
-            </Reveal>
-
-            <Reveal delay={120} className="why-visual">
+          <div className="container">
+            <Reveal className="speed-panel">
+              <div className="speed-head">
+                <p className="kicker kicker-center kicker-light">
+                  <span>01</span> Why voice
+                </p>
+                <SplitHeading
+                  as="h2"
+                  className="h2 speed-title"
+                  lines={["Your hands top out at 40.", "Your mouth is *already* at 150."]}
+                />
+                <p className="lede light narrow speed-lede">
+                  Dictation isn’t a novelty. For long emails, notes, PR descriptions and replies,
+                  talking is simply faster, as long as the words arrive clean, in the right app,
+                  without a tidy-up pass afterwards.
+                </p>
+                <div className="speed-tags">
+                  <span>Clean on arrival</span>
+                  <span>Caps Lock trigger</span>
+                  <span>No clean-up lap</span>
+                </div>
+              </div>
               <SpeedRace />
             </Reveal>
           </div>
@@ -206,22 +175,7 @@ export default function Home() {
         {/* ----------------------------------------------------------------- HOW */}
         <section id="how" className="section how">
           <div className="container">
-            <Reveal className="section-head center">
-              <p className="kicker kicker-center">
-                <span>02</span> How it works
-              </p>
-              <h2 className="h2 serif">
-                It tidies as you speak.
-                <br />
-                <em>Then it’s just there.</em>
-              </h2>
-              <p className="lede narrow">
-                No modes to pick, no record button to hunt for, no plugins to connect. Three
-                things happen between holding a key and getting text.
-              </p>
-            </Reveal>
-
-            <HowItWorks />
+            <ScrollStory />
           </div>
         </section>
 
@@ -232,12 +186,14 @@ export default function Home() {
               <p className="kicker">
                 <span>03</span> Everything else
               </p>
-              <h2 className="h2 serif">
-                A small tool with a <em>long memory</em> for details.
-              </h2>
+              <SplitHeading
+                as="h2"
+                className="h2"
+                lines={["A small tool with a *long memory*", "for details."]}
+              />
               <p className="lede narrow">
                 The features below exist because dictation fails in boring, predictable ways.
-                These are the fixes — all of them local.
+                These are the fixes, all of them local.
               </p>
             </Reveal>
 
@@ -281,7 +237,7 @@ export default function Home() {
                     </li>
                     <li>
                       <span className="gesture">Tap</span>
-                      <span>done — the text lands where you were typing</span>
+                      <span>done, and the text lands where you were typing</span>
                     </li>
                   </ul>
                 </div>
@@ -292,7 +248,7 @@ export default function Home() {
                 <h3 className="card-title serif">It knows where you’re typing.</h3>
                 <p className="card-body">
                   A sentence spoken into Slack shouldn’t land formatted like a memo. Profiles
-                  change the rules to suit the app — and never change your meaning.
+                  change the rules to suit the app, and never change your meaning.
                 </p>
                 <ProfileDemo />
               </Reveal>
@@ -302,8 +258,8 @@ export default function Home() {
                 <h3 className="card-title serif">It refuses to invent.</h3>
                 <p className="card-body">
                   Optional local LLM cleanup never gets the last word. The diff guard rejects any
-                  rewrite that adds, reorders or deletes a word you didn’t take back — so the
-                  worst case is clumsy, never wrong.
+                  rewrite that adds, reorders or deletes a word you didn’t take back, so the worst
+                  case is clumsy, never wrong.
                 </p>
                 <div className="guard-visual" aria-hidden="true">
                   <div className="guard-line guard-line-bad">
@@ -327,11 +283,15 @@ export default function Home() {
                 <p className="card-kicker">The guardrail</p>
                 <h3 className="card-title serif">Password fields get nothing.</h3>
                 <p className="card-body">
-                  Before typing, Aethr checks the field that has focus. If it looks like a
-                  password input, it refuses — and writes nothing to history.
+                  Before typing, Aethr checks the field that has focus. If it looks like a password
+                  input, it refuses, and writes nothing to history.
                 </p>
-                <div className="sticker sticker-block">Not typed: this looks like a password field.</div>
-                <p className="card-foot-note">No scribble. No colours. It’s a refusal, not a performance.</p>
+                <div className="sticker sticker-block">
+                  Not typed: this looks like a password field.
+                </div>
+                <p className="card-foot-note">
+                  No scribble. No colours. It’s a refusal, not a performance.
+                </p>
               </Reveal>
 
               <Reveal className="bento-card span-4" delay={140}>
@@ -378,9 +338,9 @@ export default function Home() {
                     Whisper on your PC. Windows as the safety net.
                   </h3>
                   <p className="card-body">
-                    Install Whisper Base in one click — resumable, verified against a pinned
-                    SHA-256 hash. Until then, the Windows built-in recogniser keeps the app useful
-                    with zero downloads. Aethr always tells you plainly which one is listening.
+                    Install Whisper Base in one click: resumable, verified against a pinned SHA-256
+                    hash. Until then, the Windows built-in recogniser keeps the app useful with
+                    zero downloads. Aethr always tells you plainly which one is listening.
                   </p>
                 </div>
                 <div className="model-list">
@@ -422,12 +382,14 @@ export default function Home() {
                 <p className="kicker kicker-light">
                   <span>04</span> Privacy, by construction
                 </p>
-                <h2 className="h2 serif">
-                  Your voice <em>never</em> leaves this PC.
-                </h2>
+                <SplitHeading
+                  as="h2"
+                  className="h2"
+                  lines={["Your voice *never*", "leaves this PC."]}
+                />
                 <p className="lede light">
                   Cloud dictation asks you to trust a server. Aethr Flow doesn’t need one. Audio,
-                  transcripts, history and settings stay on this machine — there is nothing to
+                  transcripts, history and settings stay on this machine. There is nothing to
                   upload, so there is nothing to leak.
                 </p>
               </div>
@@ -445,7 +407,9 @@ export default function Home() {
                     <span className="privacy-num mono-label">02</span>
                     <div>
                       <h3 className="serif">Nothing phoning home.</h3>
-                      <p>No telemetry, no analytics, no crash pings, no “anonymous usage data”.</p>
+                      <p>
+                        No telemetry, no analytics, no crash pings, no “anonymous usage data”.
+                      </p>
                     </div>
                   </li>
                   <li>
@@ -523,11 +487,13 @@ export default function Home() {
               <p className="kicker">
                 <span>05</span> Beta &amp; pricing
               </p>
-              <h2 className="h2 serif">
-                Free while it’s <em>in beta.</em>
-              </h2>
+              <SplitHeading
+                as="h2"
+                className="h2"
+                lines={["Free while it’s *in beta.*"]}
+              />
               <p className="lede">
-                Every feature works during the 0.x beta — no word cap, no card, no account. When
+                Every feature works during the 0.x beta: no word cap, no card, no account. When
                 1.0 ships, Aethr Flow becomes a one-time purchase, and beta users keep a 50%
                 lifetime discount on whatever that price is.
               </p>
@@ -622,23 +588,21 @@ export default function Home() {
 
         {/* ------------------------------------------------------------------ FAQ */}
         <section id="faq" className="section faq">
-          <div className="container faq-grid">
-            <Reveal className="faq-intro">
-              <p className="kicker">
+          <div className="container">
+            <Reveal className="section-head center faq-head">
+              <p className="kicker kicker-center">
                 <span>06</span> Good questions
               </p>
-              <h2 className="h2 serif">
-                Asked, answered <em>plainly.</em>
-              </h2>
-              <p className="lede">
-                If something sounds too good to be true, the README and changelog keep us honest —
+              <SplitHeading as="h2" className="h2" lines={["Asked, answered *plainly.*"]} />
+              <p className="lede narrow">
+                If something sounds too good to be true, the README and changelog keep us honest,
                 including the known limits of a 0.1 beta.
               </p>
               <a className="text-link" href={REPO_URL} target="_blank" rel="noreferrer">
                 Read the source on GitHub <ArrowRight />
               </a>
             </Reveal>
-            <Reveal delay={80}>
+            <Reveal delay={90}>
               <Faq />
             </Reveal>
           </div>
@@ -651,11 +615,13 @@ export default function Home() {
               <p className="kicker kicker-center">
                 <span>07</span> Your turn
               </p>
-              <h2 className="final-title serif">
-                Stop typing what you could <em>just say.</em>
-              </h2>
+              <SplitHeading
+                as="h2"
+                className="final-title"
+                lines={["Stop typing what you", "could *just say.*"]}
+              />
               <p className="final-sub">
-                Download once. Hold a key. Speak your mind — Aethr Flow handles the rest, on your
+                Download once. Hold a key. Speak your mind. Aethr Flow handles the rest, on your
                 machine.
               </p>
               <div className="final-ctas">
@@ -682,15 +648,22 @@ export default function Home() {
               </p>
             </Reveal>
           </div>
-          <svg className="final-wave" viewBox="0 0 1440 90" preserveAspectRatio="none" aria-hidden="true">
-            <path
-              d="M0 58C90 30 168 74 262 55s148-40 246-12 160 38 256 10 162-44 252-14 154 36 244 10 120-28 180-22"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-            />
-          </svg>
+          <Reveal className="final-wave-wrap">
+            <svg
+              className="final-wave"
+              viewBox="0 0 1440 90"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M0 58C90 30 168 74 262 55s148-40 246-12 160 38 256 10 162-44 252-14 154 36 244 10 120-28 180-22"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+            </svg>
+          </Reveal>
         </section>
       </main>
 
@@ -739,8 +712,15 @@ export default function Home() {
               </div>
             </div>
           </div>
+
+          <Reveal className="footer-giant">
+            <Lockup />
+          </Reveal>
+
           <div className="footer-bottom">
-            <p>© 2026 Aethr Flow. Independent product — not affiliated with Wispr Flow or Microsoft.</p>
+            <p>
+              © 2026 Aethr Flow. Independent product. Not affiliated with Wispr Flow or Microsoft.
+            </p>
             <p className="footer-tag serif">
               Say it messy. <em>Get it clean.</em>
             </p>

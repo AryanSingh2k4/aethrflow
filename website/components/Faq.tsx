@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
+import { Mark } from "./Brand";
 
 const FAQS = [
   {
@@ -9,15 +10,15 @@ const FAQS = [
   },
   {
     q: "Does it work offline?",
-    a: "Yes — that is the point. Once your speech model is on the machine, you can unplug the network and dictate all day. History, settings, vocabulary, snippets and profiles all live in %APPDATA%\\Aethr Flow on this PC.",
+    a: "Yes, that is the point. Once your speech model is on the machine, you can unplug the network and dictate all day. History, settings, vocabulary, snippets and profiles all live in %APPDATA%\\Aethr Flow on this PC.",
   },
   {
     q: "Which speech model does it use?",
-    a: "Whisper Base is the recommended default: a one-click, resumable download that is checked against a pinned SHA-256 hash. Until you install it, Aethr Flow falls back to the Windows built-in recogniser so the app works with zero downloads — it is rougher, and Settings tells you plainly which engine is active.",
+    a: "Whisper Base is the recommended default: a one-click, resumable download that is checked against a pinned SHA-256 hash. Until you install it, Aethr Flow falls back to the Windows built-in recogniser so the app works with zero downloads. It is rougher, and Settings tells you plainly which engine is active.",
   },
   {
     q: "Where does it work?",
-    a: "Anywhere you can type on Windows 10 or 11: Gmail and Outlook, Slack and Teams, Word and Notion, VS Code and JetBrains, Windows Terminal and PowerShell, browser address bars, AI chat boxes. No plugins and no per-app setup — it types wherever your cursor is.",
+    a: "Anywhere you can type on Windows 10 or 11: Gmail and Outlook, Slack and Teams, Word and Notion, VS Code and JetBrains, Windows Terminal and PowerShell, browser address bars, AI chat boxes. No plugins and no per-app setup. It types wherever your cursor is.",
   },
   {
     q: "How is this different from built-in voice typing?",
@@ -25,59 +26,89 @@ const FAQS = [
   },
   {
     q: "What happens in a password field?",
-    a: "Aethr Flow checks the focused field before typing. If it looks like a password input, nothing is typed and nothing is logged — the overlay simply says “Not typed: this looks like a password field.”",
+    a: "Aethr Flow checks the focused field before typing. If it looks like a password input, nothing is typed and nothing is logged. The overlay simply says “Not typed: this looks like a password field.”",
   },
   {
     q: "Do I need an account or a subscription?",
-    a: "No account, no card and no word cap. Aethr Flow is free during the 0.x beta. When 1.0 ships it becomes a one-time purchase — the planned personal licence is $39 — and beta users keep a 50% lifetime discount. Teams and air-gapped fleets get per-seat and site licences. There is no subscription.",
+    a: "No account, no card and no word cap. Aethr Flow is free during the 0.x beta. When 1.0 ships it becomes a one-time purchase: the planned personal licence is $39, and beta users keep a 50% lifetime discount. Teams and air-gapped fleets get per-seat and site licences. There is no subscription.",
   },
   {
     q: "Why does Windows warn when I install it?",
-    a: "The beta installer is not code-signed yet, so SmartScreen shows its usual “unknown publisher” warning. That is expected for now; signing is planned before the paid launch. There is also no auto-update in beta — the model downloader is the only thing that touches the network.",
+    a: "The beta installer is not code-signed yet, so SmartScreen shows its usual “unknown publisher” warning. That is expected for now; signing is planned before the paid launch. There is also no auto-update in beta. The model downloader is the only thing that touches the network.",
   },
   {
     q: "What isn’t ready yet?",
-    a: "Honest list for 0.1.11: voice detection is energy-based rather than Silero, the optional Tier 1 cleanup model ships off by default and needs its own sidecar, Parakeet is not wired up yet, and clipboard-paste injection restores text only. The changelog and README list the same limits — we’d rather you hear them from us.",
+    a: "Honest list for 0.1.12: voice detection is energy-based rather than Silero, the optional Tier 1 cleanup model ships off by default and needs its own sidecar, Parakeet is not wired up yet, and clipboard-paste injection restores text only. The changelog and README list the same limits, because we’d rather you hear them from us.",
   },
 ];
 
 export default function Faq() {
-  const [open, setOpen] = useState<number | null>(0);
+  const [active, setActive] = useState(0);
+  const item = FAQS[active];
+
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let next: number | null = null;
+    if (e.key === "ArrowDown") next = (idx + 1) % FAQS.length;
+    if (e.key === "ArrowUp") next = (idx - 1 + FAQS.length) % FAQS.length;
+    if (e.key === "Home") next = 0;
+    if (e.key === "End") next = FAQS.length - 1;
+    if (next === null) return;
+    e.preventDefault();
+    setActive(next);
+    const el = document.getElementById(`faq-tab-${next}`);
+    el?.focus();
+  };
 
   return (
-    <div className="faq-list">
-      {FAQS.map((item, i) => {
-        const isOpen = open === i;
-        return (
-          <div key={item.q} className={`faq-item ${isOpen ? "is-open" : ""}`}>
+    <div className="faq-shell">
+      <aside className="faq-side">
+        <p className="faq-side-title serif">Questions</p>
+        <div
+          className="faq-nav"
+          role="tablist"
+          aria-label="Frequently asked questions"
+          aria-orientation="vertical"
+        >
+          {FAQS.map((f, i) => (
             <button
+              key={f.q}
               type="button"
-              className="faq-q"
-              aria-expanded={isOpen}
-              aria-controls={`faq-panel-${i}`}
-              id={`faq-btn-${i}`}
-              onClick={() => setOpen(isOpen ? null : i)}
+              id={`faq-tab-${i}`}
+              role="tab"
+              aria-selected={active === i}
+              aria-controls="faq-answer-panel"
+              tabIndex={active === i ? 0 : -1}
+              className={`faq-nav-item ${active === i ? "is-active" : ""}`}
+              onClick={() => setActive(i)}
+              onKeyDown={(e) => onKeyDown(e, i)}
             >
-              <span className="faq-q-text serif">{item.q}</span>
-              <span className="faq-icon" aria-hidden="true">
-                <span />
-                <span />
-              </span>
+              {f.q}
             </button>
-            <div
-              className="faq-a"
-              id={`faq-panel-${i}`}
-              role="region"
-              aria-labelledby={`faq-btn-${i}`}
-              style={{ gridTemplateRows: isOpen ? "1fr" : "0fr" }}
-            >
-              <div className="faq-a-inner">
-                <p>{item.a}</p>
-              </div>
-            </div>
-          </div>
-        );
-      })}
+          ))}
+        </div>
+      </aside>
+
+      <div
+        className="faq-main"
+        id="faq-answer-panel"
+        role="tabpanel"
+        aria-live="polite"
+        aria-labelledby={`faq-tab-${active}`}
+      >
+        <p className="faq-side-title serif faq-main-title">Answer</p>
+        <p className="faq-current" key={`q-${active}`}>
+          {item.q}
+        </p>
+        <div className="faq-answer-card" key={`a-${active}`}>
+          <p>{item.a}</p>
+        </div>
+        <div className="faq-mark">
+          <span className="faq-mark-badge">
+            <Mark />
+          </span>
+          <span>Cleaned on this PC</span>
+        </div>
+      </div>
     </div>
   );
 }

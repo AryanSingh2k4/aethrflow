@@ -27,7 +27,7 @@ const hanken = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Aethr Flow — Say it messy. Get it clean.",
+  title: "Aethr Flow: Say it messy. Get it clean.",
   description:
     "Offline dictation for Windows. Hold Caps Lock, say what you mean, and cleaned-up text lands at your cursor. No account, no upload, free during beta.",
   applicationName: "Aethr Flow",
@@ -41,7 +41,7 @@ export const metadata: Metadata = {
     "Aethr Flow",
   ],
   openGraph: {
-    title: "Aethr Flow — Say it messy. Get it clean.",
+    title: "Aethr Flow: Say it messy. Get it clean.",
     description:
       "Offline dictation for Windows. Hold Caps Lock, speak, and cleaned-up text lands where your cursor is. Your voice never leaves your PC.",
     siteName: "Aethr Flow",
@@ -49,7 +49,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary",
-    title: "Aethr Flow — Say it messy. Get it clean.",
+    title: "Aethr Flow: Say it messy. Get it clean.",
     description:
       "Offline dictation for Windows. Hold Caps Lock, speak, and cleaned-up text lands where your cursor is.",
   },

@@ -15,9 +15,21 @@ use std::sync::mpsc::Sender;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HotkeyEvent {
     Toggle,
+    PasteLast,
     PushDown(std::time::Instant),
     PushUp(std::time::Instant),
     RegistrationFailed(String),
+}
+
+/// Global Ctrl+Alt+V: re-insert the newest dictation.
+pub fn spawn_paste_last_listener(tx: Sender<HotkeyEvent>) {
+    #[cfg(target_os = "windows")]
+    imp::spawn_paste_last(tx);
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = tx;
+    }
 }
 
 pub fn spawn_push_to_talk_listener(tx: Sender<HotkeyEvent>) {
@@ -53,6 +65,52 @@ mod imp {
         CallNextHookEx, GetMessageW, KBDLLHOOKSTRUCT, MSG, SetWindowsHookExW, UnhookWindowsHookEx,
         HC_ACTION, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
+
+    /// Global Ctrl+Alt+V re-pastes the last dictation. It lives on its own
+    /// thread and message loop so it never competes with the Caps Lock hook.
+    pub fn spawn_paste_last(tx: Sender<HotkeyEvent>) {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::WM_HOTKEY;
+
+        const PASTE_LAST_ID: i32 = 0xA38;
+        // MOD_ALT = 1, MOD_CONTROL = 2, key "V" = 0x56.
+        const MOD_ALT_CONTROL: u32 = 0x0001 | 0x0002;
+
+        std::thread::spawn(move || unsafe {
+            let hwnd = HWND(std::ptr::null_mut());
+            if RegisterHotKey(
+                hwnd,
+                PASTE_LAST_ID,
+                HOT_KEY_MODIFIERS(MOD_ALT_CONTROL),
+                0x56,
+            )
+            .is_err()
+            {
+                let _ = tx.send(HotkeyEvent::RegistrationFailed(
+                    "Ctrl+Alt+V is already taken by another app — paste last dictation is off"
+                        .into(),
+                ));
+                return;
+            }
+
+            let mut msg = MSG::default();
+            loop {
+                let r = GetMessageW(&mut msg, hwnd, 0, 0);
+                if r.0 <= 0 {
+                    break;
+                }
+                if msg.message == WM_HOTKEY && msg.wParam.0 as i32 == PASTE_LAST_ID {
+                    if tx.send(HotkeyEvent::PasteLast).is_err() {
+                        break;
+                    }
+                }
+            }
+
+            let _ = UnregisterHotKey(hwnd, PASTE_LAST_ID);
+        });
+    }
 
     struct HookCtx {
         tx: Sender<HotkeyEvent>,

@@ -52,7 +52,18 @@ export interface Dictation {
   latencyMs: number;
   fixes: Fix[];
   words: number;
+  /** Recogniser that produced the take; absent on entries from older builds. */
+  engine?: string;
   pinned?: boolean;
+}
+
+/** Result of the Profiles "Try it" box: the real rules run on one sentence. */
+export interface OutputPreview {
+  raw: string;
+  /** Text after snippet triggers were replaced; equals raw when none matched. */
+  expanded: string;
+  final: string;
+  fixes: Fix[];
 }
 
 export type HotkeyMod = "ctrl" | "alt" | "shift" | "win";

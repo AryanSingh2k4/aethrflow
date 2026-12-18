@@ -374,6 +374,110 @@ pub fn list_mics() -> Result<Vec<MicDevice>, String> {
 }
 
 /* ------------------------------------------------------------------ */
+/* Output preview                                                      */
+/* ------------------------------------------------------------------ */
+
+/// Result of running text through the real rule pipeline for one profile.
+/// Nothing is recorded and nothing is injected: this is the "Try it" box.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputPreview {
+    pub raw: String,
+    /// Text after snippet triggers were replaced (equals `raw` when none matched).
+    pub expanded: String,
+    #[serde(rename = "final")]
+    pub final_text: String,
+    pub fixes: Vec<aethr_rules::Fix>,
+}
+
+#[tauri::command]
+pub fn preview_output(
+    state: State<'_, Shared>,
+    text: String,
+    profile: Option<String>,
+) -> Result<OutputPreview, String> {
+    let s = lock(&state)?;
+    let pid: ProfileId = profile
+        .as_deref()
+        .and_then(|p| serde_json::from_value(Value::String(p.to_string())).ok())
+        .unwrap_or(ProfileId::Generic);
+    let chosen = s
+        .profiles
+        .iter()
+        .find(|p| p.id == pid)
+        .cloned()
+        .or_else(|| Profile::bundled_one(pid))
+        .or_else(|| Profile::bundled_one(ProfileId::Generic))
+        .ok_or_else(|| "no profile configuration".to_string())?;
+    let cfg = aethr_core::profiles::to_rule_config(&chosen);
+    let terms: Vec<(String, Vec<String>)> = s
+        .terms
+        .iter()
+        .map(|t| (t.term.clone(), t.sounds_like.clone()))
+        .collect();
+    let snippets: Vec<(String, String)> = s
+        .snippets
+        .iter()
+        .map(|x| (x.trigger.clone(), x.expansion.clone()))
+        .collect();
+
+    let expanded = crate::pipeline::expand_snippets(&text, &snippets);
+    let cleaned = aethr_rules::clean_with_dictionary(&expanded, &cfg, &terms);
+    Ok(OutputPreview {
+        raw: text,
+        expanded,
+        final_text: cleaned.text,
+        fixes: cleaned.fixes,
+    })
+}
+
+/* ------------------------------------------------------------------ */
+/* Re-paste                                                            */
+/* ------------------------------------------------------------------ */
+
+/// Type an existing dictation again at the cursor. `id = None` means the
+/// newest take (same path as the global Ctrl+Alt+V shortcut). Nothing new is
+/// added to history.
+///
+/// This command is called from History. Settings is in front while the button
+/// is clicked, so hide it first (close-to-tray behaviour), wait for Windows to
+/// reactivate the app behind it, and only then inject. Without that the text
+/// would land inside Aethr's own webview.
+#[tauri::command]
+pub async fn paste_dictation(
+    app: tauri::AppHandle,
+    id: Option<String>,
+) -> Result<(), String> {
+    use tauri::Manager;
+
+    if let Some(win) = app.get_webview_window("settings") {
+        let focused = win.is_focused().unwrap_or(false);
+        let visible = win.is_visible().unwrap_or(false);
+        if focused && visible {
+            let _ = win.hide();
+        }
+    }
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(600);
+        while crate::platform::context::foreground_is_self()
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        if crate::platform::context::foreground_is_self() {
+            return Err(
+                "Settings is still in front — click the app you want to paste into and try again."
+                    .into(),
+            );
+        }
+        crate::pipeline::paste_dictation(&app, id.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/* ------------------------------------------------------------------ */
 /* Context                                                             */
 /* ------------------------------------------------------------------ */
 

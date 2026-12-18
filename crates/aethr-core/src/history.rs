@@ -45,6 +45,10 @@ pub struct Dictation {
     /// deserialisation shim that maps the wire names back onto its types.
     #[serde(deserialize_with = "deserialize_fixes")]
     pub fixes: Vec<Fix>,
+    /// Recogniser that produced this take ("whisper-cli", "powershell", ...).
+    /// Optional so history written by older builds still loads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub pinned: bool,
 }
@@ -389,6 +393,7 @@ mod tests {
             duration_ms: 1_500,
             latency_ms: 400,
             fixes: vec![fix()],
+            engine: None,
             pinned: false,
         }
     }
@@ -441,8 +446,9 @@ mod tests {
         assert_eq!(value["latencyMs"], 400);
         assert_eq!(value["profile"], "chat");
         assert_eq!(value["fixes"][0]["kind"], "filler");
-        // `pinned: false` is optional in TS and omitted.
+        // `pinned: false` and an unknown engine are optional and omitted.
         assert!(value.get("pinned").is_none());
+        assert!(value.get("engine").is_none());
 
         let back: Dictation = serde_json::from_value(value).unwrap();
         assert_eq!(back, d);
@@ -471,6 +477,19 @@ mod tests {
         let d: Dictation = serde_json::from_str(json).unwrap();
         assert_eq!(d.final_text, "Final.");
         assert!(!d.pinned);
+        assert!(d.engine.is_none());
+    }
+
+    #[test]
+    fn dictation_keeps_the_recogniser_that_made_it() {
+        let d = Dictation {
+            engine: Some("whisper-cli".into()),
+            ..dictation("d-1", 0)
+        };
+        let value = serde_json::to_value(&d).unwrap();
+        assert_eq!(value["engine"], "whisper-cli");
+        let back: Dictation = serde_json::from_value(value).unwrap();
+        assert_eq!(back.engine.as_deref(), Some("whisper-cli"));
     }
 
     #[test]

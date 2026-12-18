@@ -1,7 +1,7 @@
 import * as React from "react";
 import { ChevronDown, ShieldAlert } from "lucide-react";
 
-import { Button, Segmented, SettingRow, Switch } from "@/components/ui";
+import { Button, Kbd, Segmented, SettingRow, Switch } from "@/components/ui";
 import { useToast } from "@/components/ui/Toast";
 import { bridge } from "@/lib/api";
 import type { MicDevice, Settings } from "@/lib/types";
@@ -298,7 +298,7 @@ export function GeneralView() {
       </p>
 
       {/* ---------------- Speaking ---------------- */}
-      <section style={SECTION}>
+      <section style={SECTION} data-find="speaking">
         <h2 style={SECTION_TITLE}>Speaking</h2>
 
         <SettingRow
@@ -321,7 +321,7 @@ export function GeneralView() {
       </section>
 
       {/* ---------------- Behaviour ---------------- */}
-      <section style={SECTION}>
+      <section style={SECTION} data-find="behaviour">
         <h2 style={SECTION_TITLE}>Behaviour</h2>
 
         <SettingRow
@@ -344,6 +344,17 @@ export function GeneralView() {
             label="Play a sound when Aethr starts and stops"
             onChange={(sound) => update({ sound })}
           />
+        </SettingRow>
+
+        <SettingRow
+          title="Paste last dictation"
+          desc="Inserts your newest dictation again at the cursor, without recording a new one. Also in the tray menu."
+        >
+          <span className="row" style={{ gap: 4 }}>
+            <Kbd>Ctrl</Kbd>
+            <Kbd>Alt</Kbd>
+            <Kbd>V</Kbd>
+          </span>
         </SettingRow>
 
         <div className="setting-row">
@@ -380,7 +391,7 @@ export function GeneralView() {
       </section>
 
       {/* ---------------- Microphone ---------------- */}
-      <section style={SECTION}>
+      <section style={SECTION} data-find="microphone">
         <h2 style={SECTION_TITLE}>Microphone</h2>
 
         {mics.length === 0 ? (
@@ -512,7 +523,7 @@ export function GeneralView() {
       </section>
 
       {/* ---------------- Appearance ---------------- */}
-      <section style={SECTION}>
+      <section style={SECTION} data-find="appearance">
         <h2 style={SECTION_TITLE}>Appearance</h2>
 
         <SettingRow
@@ -533,7 +544,7 @@ export function GeneralView() {
       </section>
 
       {/* ---------------- Privacy ---------------- */}
-      <section style={SECTION}>
+      <section style={SECTION} data-find="privacy">
         <h2 style={SECTION_TITLE}>Privacy</h2>
 
         <SettingRow

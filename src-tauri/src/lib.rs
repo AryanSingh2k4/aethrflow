@@ -116,6 +116,8 @@ pub fn run() {
             commands::add_snippet,
             commands::remove_snippet,
             commands::get_stats,
+            commands::preview_output,
+            commands::paste_dictation,
             commands::list_mics,
             commands::test_mic,
             commands::get_context,
@@ -382,8 +384,15 @@ mod overlay_placement_tests {
 fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Aethr", true, None::<&str>)?;
     let bar = MenuItem::with_id(app, "bar", "Show voice bar", true, None::<&str>)?;
+    let paste = MenuItem::with_id(
+        app,
+        "paste",
+        "Paste last dictation (Ctrl+Alt+V)",
+        true,
+        None::<&str>,
+    )?;
     let quit = MenuItem::with_id(app, "quit", "Quit Aethr Flow", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &bar, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &bar, &paste, &quit])?;
 
     let mut builder = TrayIconBuilder::with_id("aethr")
         .tooltip("Aethr Flow — offline dictation")
@@ -404,6 +413,12 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
                     reveal_overlay(app, "idle");
                     let _ = app.emit("aethr://overlay-shown", ());
                 }
+            }
+            "paste" => {
+                let handle = app.clone();
+                std::thread::spawn(move || {
+                    let _ = pipeline::paste_last(&handle);
+                });
             }
             "quit" => app.exit(0),
             _ => {}
@@ -440,7 +455,8 @@ fn start_hotkeys(app: &tauri::AppHandle) {
     let controller = hotkeys::HotkeyController::spawn((0, 0), tx.clone());
     app.manage(Hotkeys(Arc::new(controller)));
 
-    platform::hotkey::spawn_push_to_talk_listener(tx);
+    platform::hotkey::spawn_push_to_talk_listener(tx.clone());
+    platform::hotkey::spawn_paste_last_listener(tx);
 
     let handle = app.clone();
     std::thread::spawn(move || {
@@ -450,6 +466,14 @@ fn start_hotkeys(app: &tauri::AppHandle) {
             let event_started = std::time::Instant::now();
             match event {
                 HotkeyEvent::Toggle => pipeline::toggle(&handle),
+                HotkeyEvent::PasteLast => {
+                    // Re-pasting can take a moment (or wait out a clipboard
+                    // handoff); keep the Caps Lock consumer responsive.
+                    let handle = handle.clone();
+                    std::thread::spawn(move || {
+                        let _ = pipeline::paste_last(&handle);
+                    });
+                }
                 HotkeyEvent::PushDown(at) => {
                     // Preserve ordinary quick taps even when the OS hook gets
                     // ahead of this consumer. Drop only downs timestamped

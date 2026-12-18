@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.1.11 — paste last, History reading pane, try-it output, Ctrl+K
+
+Parity pass against Hex, plus a few things Hex does not have. Every shortcut
+and control below is wired to the real pipeline.
+
+### Added
+
+- **Paste last dictation — `Ctrl+Alt+V`.** Re-types your newest dictation at
+  the cursor without recording a new one or adding another History row. Also in
+  the tray menu and documented in General. It keeps the fresh-take guardrails
+  (password fields, elevated windows, clipboard fallback), is ignored while a
+  take is recording, debounces key-repeat, and never runs two pastes at once.
+  If another app already owns `Ctrl+Alt+V`, Aethr says so instead of silently
+  doing nothing.
+- **Paste again from History.** Any saved dictation can be typed into the
+  active app from its detail pane, not only the newest one.
+- **History is now a searchable list + reading pane.** Filter by profile,
+  search raw or final text, move with ↑/↓ (or Ctrl+F to search), and read the
+  final text next to what you actually said, each fix, duration, latency, word
+  count and recogniser. Each new take stores its recogniser (older rows say
+  “Not recorded”). Copy, pin, delete, and a direct link to retention settings
+  live in the same view.
+- **Output → Try it in Profiles.** Type a sentence and see the real rule
+  pipeline for any profile: snippets expand, vocabulary and formatting rules
+  run, and each fix is listed. Nothing is recorded or typed anywhere. A short
+  strip explains what runs on every dictation.
+- **Settings search — `Ctrl+K`.** A topbar Search button and `Ctrl+K` open a
+  command palette for panes, settings rows and actions (theme toggle, copy data
+  folder, open models folder). Enter jumps to the pane, scrolls the matching
+  row into view and flashes it.
+- **Home and History surface the `Ctrl+Alt+V` shortcut** where it is useful,
+  and History links straight to the retention control.
+
+### Changed
+
+- Default settings window is 1080×720 (minimum 960×620) so the History split
+  view has room; pane padding and heading spacing are tighter.
+- Keycap and command-palette styles follow the existing warm dark/light tokens
+  and never use gradients, glass or neon.
+
 ## 0.1.10 — one trigger, real state, no light flash
 
 ### Fixed

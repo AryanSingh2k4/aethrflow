@@ -490,7 +490,8 @@ export function HomeView() {
           color: "var(--text-secondary)",
         }}
       >
-        Aethr Flow {settings.version} · Nothing is sent.
+        Aethr Flow {settings.version} · Nothing is sent. Press Ctrl+Alt+V in
+        any app to paste your newest dictation again.
       </footer>
     </div>
   );

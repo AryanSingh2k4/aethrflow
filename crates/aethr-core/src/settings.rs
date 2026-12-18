@@ -183,7 +183,7 @@ impl Default for Settings {
             show_overlay_previews: true,
             auto_dictionary: true,
             edition: Edition::Beta,
-            version: "0.1.9".to_string(),
+            version: "0.1.11".to_string(),
         }
     }
 }
@@ -328,7 +328,7 @@ mod tests {
         "showOverlayPreviews": true,
         "autoDictionary": true,
         "edition": "beta",
-        "version": "0.1.9"
+        "version": "0.1.11"
     }"#;
 
     #[test]

@@ -10,6 +10,7 @@ import {
   Moon,
   PanelLeft,
   Power,
+  Search,
   ShieldCheck,
   SlidersHorizontal,
   SpellCheck,
@@ -20,6 +21,7 @@ import {
 } from "lucide-react";
 
 import "./settings.css";
+import { CommandPalette } from "./CommandPalette";
 import { Wordmark } from "@/components/brand/Logo";
 import { bridge } from "@/lib/api";
 import type { Settings } from "@/lib/types";
@@ -114,7 +116,9 @@ export function SettingsWindow() {
     () => localStorage.getItem("aethr.rail") === "collapsed"
   );
   const [dark, setDark] = React.useState(true);
+  const [paletteOpen, setPaletteOpen] = React.useState(false);
   const toast = useToast();
+  const paneRef = React.useRef<HTMLDivElement | null>(null);
 
   const readTheme = React.useCallback(() => {
     bridge
@@ -179,10 +183,55 @@ export function SettingsWindow() {
     };
   }, [toast]);
 
-  const go = React.useCallback((id: PaneId) => {
-    window.location.hash = `#/${id}`;
-    setPane(id);
+  // Ctrl+K / Cmd+K opens the settings and actions search, as in Hex.
+  React.useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        (event.key.toLowerCase() === "k" || event.code === "KeyK")
+      ) {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  const flashTarget = React.useCallback((anchor?: string) => {
+    if (anchor) {
+      const el = paneRef.current?.querySelector<HTMLElement>(
+        `[data-find="${anchor}"]`
+      );
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+        el.classList.add("find-flash");
+        window.setTimeout(() => el.classList.remove("find-flash"), 1400);
+        return;
+      }
+    }
+    paneRef.current?.scrollTo({ top: 0 });
+  }, []);
+
+  const go = React.useCallback(
+    (id: string) => {
+      const next = id as PaneId;
+      window.location.hash = `#/${next}`;
+      setPane(next);
+    },
+    []
+  );
+
+  const goTo = React.useCallback(
+    (id: string, anchor?: string) => {
+      const next = id as PaneId;
+      window.location.hash = `#/${next}`;
+      setPane(next);
+      // Wait for the pane to mount before scrolling to the setting row.
+      window.setTimeout(() => flashTarget(anchor), 90);
+    },
+    [flashTarget]
+  );
 
   const toggleRail = () => {
     setCollapsed((prev) => {
@@ -223,6 +272,19 @@ export function SettingsWindow() {
         <div className="topbar__spacer" />
 
         <div className="topbar__actions">
+          <button
+            className="topbar-search"
+            onClick={() => setPaletteOpen(true)}
+            aria-label="Search settings and actions"
+            title="Search settings and actions (Ctrl+K)"
+          >
+            <Search />
+            <span>Search</span>
+            <span className="topbar-search__keys" aria-hidden>
+              <kbd className="kbd">Ctrl</kbd>
+              <kbd className="kbd">K</kbd>
+            </span>
+          </button>
           <button
             className="icon-action"
             onClick={() => void toggleTheme()}
@@ -287,13 +349,21 @@ export function SettingsWindow() {
         </aside>
 
         <main className="content">
-          <div className="pane" key={pane}>
+          <div className="pane" key={pane} data-pane={pane} ref={paneRef}>
             <div className="pane__inner pane-enter">
               <View />
             </div>
           </div>
         </main>
       </div>
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onNavigate={goTo}
+        onToggleTheme={() => void toggleTheme()}
+        onToast={toast}
+      />
     </div>
   );
 }

@@ -29,6 +29,19 @@ pub fn foreground_is_elevated() -> bool {
     }
 }
 
+/// True when Aethr's own settings window currently owns the foreground.
+/// Re-paste from History hides Settings first so text lands in the user's app.
+pub fn foreground_is_self() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        imp::foreground_is_self()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
 /// Work area of the monitor containing the foreground application window.
 /// Coordinates are physical screen pixels and may be negative.
 pub fn foreground_work_area() -> Option<WorkArea> {
@@ -60,8 +73,8 @@ mod imp {
         GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
     };
     use windows::Win32::System::Threading::{
-        GetCurrentProcess, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW,
-        PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        GetCurrentProcess, GetCurrentProcessId, OpenProcess, OpenProcessToken,
+        QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         GetForegroundWindow, GetWindowThreadProcessId,
@@ -146,6 +159,18 @@ mod imp {
             let _ = CloseHandle(token);
 
             res.ok().map(|_| elevation.TokenIsElevated != 0)
+        }
+    }
+
+    pub fn foreground_is_self() -> bool {
+        unsafe {
+            let hwnd: HWND = GetForegroundWindow();
+            if hwnd.0.is_null() {
+                return false;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            pid != 0 && pid == GetCurrentProcessId()
         }
     }
 

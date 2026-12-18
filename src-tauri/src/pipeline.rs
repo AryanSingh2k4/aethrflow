@@ -915,6 +915,7 @@ pub fn stop(app: &AppHandle) -> bool {
                     duration_ms: outcome.duration_ms,
                     latency_ms: outcome.latency_ms,
                     fixes: outcome.fixes.clone(),
+                    engine: Some(outcome.engine.clone()),
                     pinned: false,
                 };
                 state.dictations.insert(0, dictation);
@@ -1037,6 +1038,166 @@ pub fn toggle(app: &AppHandle) {
     } else {
         start(app);
     }
+}
+
+/// One re-paste at a time: typing into the focused app while another paste is
+/// halfway through would interleave the two transcripts.
+static PASTING: AtomicBool = AtomicBool::new(false);
+/// Holding the global shortcut can make Windows repeat WM_HOTKEY; only the
+/// first press in this window should do anything.
+static LAST_SHORTCUT_PASTE: Mutex<Option<Instant>> = Mutex::new(None);
+
+struct PasteInFlight;
+impl Drop for PasteInFlight {
+    fn drop(&mut self) {
+        PASTING.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Insert an existing dictation at the cursor again, without recording a new
+/// history row. `id = None` means the newest take (Ctrl+Alt+V).
+///
+/// Same guardrails as a fresh take: never an elevated window, never a password
+/// field, and if typing fails the text is put on the clipboard instead.
+pub fn paste_dictation(app: &AppHandle, id: Option<&str>) -> Result<(), String> {
+    if PASTING
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Ok(());
+    }
+    let _in_flight = PasteInFlight;
+
+    // Never type over a take that is still being recorded; the shortcut was
+    // almost certainly meant for the text on screen, not mid-dictation.
+    if app
+        .state::<Recorder>()
+        .shared()
+        .lock()
+        .map(|guard| guard.is_recording())
+        .unwrap_or(false)
+    {
+        return Ok(());
+    }
+
+    let report_error = |message: String, profile: ProfileId, app_name: &str| -> Result<(), String> {
+        show_bar(app, "error");
+        overlay(
+            app,
+            OverlayEvent {
+                phase: "error",
+                profile: Some(profile),
+                app: Some(app_name),
+                text: None,
+                fixes: None,
+                latency_ms: None,
+                message: Some(&message),
+                elevated: None,
+            },
+        );
+        Err(message)
+    };
+
+    let (text, profile, app_name) = {
+        let state = app.state::<Shared>();
+        let guard = state.lock().map_err(|_| "state unavailable".to_string())?;
+        let row = match id {
+            Some(id) => guard.dictations.iter().find(|d| d.id == id),
+            // Skip empty takes so a burst of silence never hides the last
+            // usable dictation behind an error.
+            None => guard
+                .dictations
+                .iter()
+                .filter(|d| !d.final_text.trim().is_empty())
+                .max_by_key(|d| d.at),
+        };
+        match row {
+            Some(d) if !d.final_text.trim().is_empty() => (
+                d.final_text.clone(),
+                d.profile,
+                d.app.clone(),
+            ),
+            Some(_) => {
+                return report_error(
+                    "That dictation is empty — nothing to paste.".to_string(),
+                    ProfileId::Generic,
+                    "Aethr Flow",
+                );
+            }
+            None if id.is_some() => {
+                return report_error(
+                    "That dictation is no longer in History.".to_string(),
+                    ProfileId::Generic,
+                    "Aethr Flow",
+                );
+            }
+            None => {
+                return report_error(
+                    "Nothing to paste yet — dictate something first.".to_string(),
+                    ProfileId::Generic,
+                    "Aethr Flow",
+                );
+            }
+        }
+    };
+
+    if crate::platform::context::foreground_is_elevated() {
+        return report_error(
+            "This window is elevated — Windows blocks input here.".into(),
+            profile,
+            &app_name,
+        );
+    }
+    if crate::platform::inject::is_password_field() {
+        return report_error(
+            "That's a password field — Aethr won't type here.".into(),
+            profile,
+            &app_name,
+        );
+    }
+
+    let settings = app
+        .state::<Shared>()
+        .lock()
+        .map(|s| s.settings.clone())
+        .unwrap_or_default();
+    let mode = match settings.injection {
+        aethr_core::settings::InjectionMode::Paste => "paste",
+        _ => "type",
+    };
+
+    match crate::platform::inject::inject(&text, mode) {
+        Ok(()) => {
+            if settings.sound {
+                crate::platform::feedback::cue(false);
+            }
+            Ok(())
+        }
+        Err(err) => {
+            let copied = crate::platform::inject::copy_text(&text).is_ok();
+            let message = if copied {
+                format!("{err} The text is on your clipboard.")
+            } else {
+                err
+            };
+            report_error(message, profile, &app_name)
+        }
+    }
+}
+
+/// Ctrl+Alt+V (and the tray item): paste the newest dictation again.
+pub fn paste_last(app: &AppHandle) -> Result<(), String> {
+    if let Ok(mut last) = LAST_SHORTCUT_PASTE.lock() {
+        let now = Instant::now();
+        if last
+            .map(|at| now.duration_since(at) < Duration::from_millis(350))
+            .unwrap_or(false)
+        {
+            return Ok(());
+        }
+        *last = Some(now);
+    }
+    paste_dictation(app, None)
 }
 
 fn now_ms() -> i64 {

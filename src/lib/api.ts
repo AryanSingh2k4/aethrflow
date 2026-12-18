@@ -141,6 +141,26 @@ export const bridge = {
     return invoke<string>("export_history");
   },
 
+  /** Run one sentence through the real rule pipeline for a profile. */
+  async previewOutput(
+    text: string,
+    profile: ProfileId
+  ): Promise<import("./types").OutputPreview> {
+    if (!isTauri) return previewInBrowser(text, profile);
+    return invoke<import("./types").OutputPreview>("preview_output", {
+      text,
+      profile,
+    });
+  },
+
+  /** Type an existing dictation again at the cursor (no new history row). */
+  async pasteDictation(id?: string): Promise<void> {
+    if (!isTauri) {
+      throw new Error("Pasting into another app needs the desktop app.");
+    }
+    return invoke("paste_dictation", { id: id ?? null });
+  },
+
   /* ---- dictionary ---- */
   async listTerms(): Promise<Term[]> {
     if (!isTauri) return structuredClone(db.terms);
@@ -481,6 +501,61 @@ export const bridge = {
     return { raw, final, latencyMs: 612 };
   },
 };
+
+/** Rough browser-only stand-in for `preview_output` (used by `npm run dev`). */
+function previewInBrowser(
+  raw: string,
+  profileId: ProfileId
+): import("./types").OutputPreview {
+  const profile = db.profiles.find((p) => p.id === profileId) ?? db.profiles[db.profiles.length - 1];
+  const fixes: import("./types").Fix[] = [];
+
+  // Snippets expand first, longest trigger first, case-insensitively.
+  let expanded = raw;
+  const snippets = [...db.snippets].sort(
+    (a, b) => b.trigger.length - a.trigger.length
+  );
+  for (const s of snippets) {
+    const re = new RegExp(s.trigger.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+    if (re.test(expanded)) {
+      expanded = expanded.replace(re, s.expansion);
+      fixes.push({
+        kind: "dictionary",
+        label: "1 snippet",
+        detail: `“${s.trigger}” expanded`,
+      });
+    }
+  }
+
+  let out = expanded;
+  if (profile?.fillers) {
+    const before = out;
+    out = out.replace(/\b(um|uh|erm|ah)\b[\s,]*/gi, "");
+    if (out !== before) {
+      fixes.push({ kind: "filler", label: "Fillers removed", detail: "um / uh" });
+    }
+  }
+  if (!profile?.codeConventions && !profile?.structuralCommands) {
+    const before = out;
+    out = out.replace(/\b(\w+)(\s+\1\b)+/gi, "$1");
+    if (out !== before) {
+      fixes.push({ kind: "repetition", label: "1 repeat", detail: "repeated word" });
+    }
+  }
+  out = out.replace(/\s+/g, " ").trim();
+  if (profile?.autoCaps) {
+    out = out.replace(/(^\s*\w|[.!?]\s+\w)/g, (m) => m.toUpperCase());
+  }
+  if (profile?.autoPunctuation && out && !/[.!?]$/.test(out)) out += ".";
+  if (out !== expanded && fixes.length === 0) {
+    fixes.push({
+      kind: "punctuation",
+      label: "Profile rules",
+      detail: profile?.label ?? "Generic",
+    });
+  }
+  return { raw, expanded, final: out, fixes };
+}
 
 /** Window label tells us which window we're rendering. */
 export function currentWindowLabel(): "settings" | "overlay" | "onboarding" {

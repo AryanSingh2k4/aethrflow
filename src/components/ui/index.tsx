@@ -268,9 +268,11 @@ export function Field({
   );
 }
 
-export function Input(props: React.ComponentProps<"input">) {
-  return <input className="input" {...props} />;
-}
+export const Input = React.forwardRef<
+  HTMLInputElement,
+  React.ComponentProps<"input">
+>((props, ref) => <input ref={ref} className="input" {...props} />);
+Input.displayName = "Input";
 
 export function Textarea(props: React.ComponentProps<"textarea">) {
   return <textarea className="input textarea" {...props} />;

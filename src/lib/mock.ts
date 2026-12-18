@@ -127,7 +127,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showOverlayPreviews: true,
   autoDictionary: true,
   edition: "beta",
-  version: "0.1.9",
+  version: "0.1.11",
 };
 
 export const MOCK_DICTATIONS: Dictation[] = [
@@ -139,6 +139,7 @@ export const MOCK_DICTATIONS: Dictation[] = [
     durationMs: 8400,
     latencyMs: 640,
     words: 24,
+    engine: "whisper-cli",
     raw: "hey um so I wanted to check in about the the pricing page and uh can you actually make sure it's ready by Thursday",
     final:
       "Hey — wanted to check in on the pricing page. Can you make sure it's ready by Thursday?",
@@ -156,6 +157,7 @@ export const MOCK_DICTATIONS: Dictation[] = [
     durationMs: 15200,
     latencyMs: 710,
     words: 61,
+    engine: "whisper-cli",
     raw: "hi sarah i want to follow up on the contract we discussed yesterday the legal team is still reviewing clause four point two and i expect we will have a redline by friday afternoon let me know if that timeline works for you",
     final:
       "Hi Sarah,\n\nI want to follow up on the contract we discussed yesterday. The legal team is still reviewing clause 4.2 and I expect we'll have a redline by Friday afternoon.\n\nLet me know if that timeline works for you.",
@@ -173,6 +175,7 @@ export const MOCK_DICTATIONS: Dictation[] = [
     durationMs: 5200,
     latencyMs: 520,
     words: 11,
+    engine: "whisper-cli",
     raw: "const port equals process dot env dot port or fall back to three thousand",
     final: "const port = process.env.port ?? 3000",
     fixes: [
@@ -204,6 +207,7 @@ export const MOCK_DICTATIONS: Dictation[] = [
     durationMs: 3100,
     latencyMs: 480,
     words: 9,
+    engine: "powershell",
     raw: "git rebase dash i main",
     final: "git rebase -i main",
     fixes: [{ kind: "command", label: "1 symbol", detail: "“dash i” → “-i”" }],

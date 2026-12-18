@@ -108,6 +108,7 @@ fn dictation_round_trips_through_json_and_disk() {
         profile: ProfileId::Chat,
         duration_ms: 8_400,
         latency_ms: 640,
+        engine: Some("whisper-cli".into()),
         fixes: vec![
             Fix {
                 kind: FixKind::Filler,

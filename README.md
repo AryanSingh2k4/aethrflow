@@ -3,11 +3,12 @@
 Offline dictation for Windows. Hold a key, speak, and cleaned-up text appears
 where your cursor is. No account, no upload, no subscription during beta.
 
-**Status: 0.1.10-beta.** Record → recognise → clean → inject works end to end.
+**Status: 0.1.11-beta.** Record → recognise → clean → inject works end to end.
 Caps Lock is the only trigger: hold for push-to-talk, double-tap for hands-free,
-tap to end. The Windows built-in recogniser keeps the app usable with zero
-downloads, Whisper Base is the recommended default model, and every model
-download is hash-pinned. Profiles and per-app overrides reach the pipeline.
+tap to end. `Ctrl+Alt+V` pastes your newest dictation again in any app. The
+Windows built-in recogniser keeps the app usable with zero downloads, Whisper
+Base is the recommended default model, and every model download is hash-pinned.
+Profiles and per-app overrides reach the pipeline.
 
 ---
 
@@ -52,10 +53,10 @@ hotkey ──▶ cpal capture ──▶ energy VAD trim ──▶ recogniser
 | **Diff guard** — rejects any LLM rewrite that invents, reorders or deletes unretracted words | `crates/aethr-diffguard` | done, 28 tests |
 | **Tier 1 cleanup** — optional local LLM sidecar, always gated by the diff guard | `crates/aethr-clean` | done, 23 tests · off by default |
 | **Licence** — Ed25519 signed files, no activation server, no phone-home | `crates/aethr-licence` | done, 42 tests · unenforced in beta |
-| **Hotkeys** — Caps Lock only: hold = push-to-talk, double-tap = hands-free, tap = end; the key is swallowed so caps state never flips | `src-tauri/src/hotkeys.rs` | done |
+| **Hotkeys** — Caps Lock only: hold = push-to-talk, double-tap = hands-free, tap = end; the key is swallowed so caps state never flips. Global `Ctrl+Alt+V` re-pastes the newest take | `src-tauri/src/hotkeys.rs`, `platform/hotkey.rs` | done |
 | **Injection** — unicode `SendInput`, chunked for long text; clipboard-paste fallback with restore; UIA password-field guard | `src-tauri/src/platform` | done |
 | **Model downloads** — resumable, SHA-256 verified against pinned upstream hashes | `crates/aethr-models` | done, 18 tests |
-| **Runtime** — session machine, profile resolution, history, retention | `crates/aethr-core` | done, 53 tests |
+| **Runtime** — session machine, profile resolution, history, retention | `crates/aethr-core` | done, 56 tests |
 
 **Which recogniser am I using?** Settings → Models. If Whisper is installed it
 is used; otherwise Aethr falls back to the Windows engine, warns you in that
@@ -89,11 +90,11 @@ docs/                    enterprise deployment notes
 
 ## Design
 
-Paper and ink, edited like a page rather than a dashboard. EB Garamond for titles
-and every transcript; Hanken Grotesk for anything you press. One deep oxblood for
-depth and selection, apricot for words the engine changed, tomato only when the
-microphone is live. Flat colour — no gradients, glass or glow. The full language
-is in `DESIGN.md`; the interactive reference is `docs/design-notes.html`.
+Warm paper and ink, edited like a page rather than a dashboard. EB Garamond is
+reserved for the Home greeting; Hanken Grotesk carries the interface and every
+transcript. One deep oxblood for depth and selection, apricot for words the
+engine changed, tomato only when the microphone is live. Flat colour — no
+gradients, glass or glow. The older design notes are in `DESIGN.md`.
 
 ## Privacy
 
@@ -101,7 +102,18 @@ Nothing leaves the machine. The only code that can open a socket is
 `crates/aethr-models`, and it runs only when you press Download. History,
 settings, vocabulary and snippets live in `%APPDATA%\Aethr Flow\`.
 
-## Known limits (0.1.10)
+## What's new in 0.1.11
+
+- **Paste last dictation (`Ctrl+Alt+V`)** and **Paste again** from any History
+  row, both through the real injection path with the usual password, elevation
+  and clipboard-fallback guards.
+- **History reading pane**: searchable, profile-filtered list beside the final
+  text, raw transcript, fixes, timing and recogniser.
+- **Profiles → Try it**: run a sentence through the real snippet, vocabulary
+  and profile rules without recording anything.
+- **Settings search (`Ctrl+K`)**: jump to any pane or setting, or run actions.
+
+## Known limits (0.1.11)
 
 - Microphone capture depends on Windows microphone permission; if the OS blocks
   access, Aethr records silence and says so.
@@ -115,7 +127,7 @@ settings, vocabulary and snippets live in `%APPDATA%\Aethr Flow\`.
 - The installer is unsigned, so Windows SmartScreen will warn on first run.
 - There is no auto-update. Model downloads are the only network use.
 
-**254 tests** in the library crates and **25** in the Tauri shell, **130** of them
+**255 tests** in the library crates and **25** in the Tauri shell, **130** of them
 eval cases against the rules engine.
 
 ---

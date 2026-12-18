@@ -1,10 +1,10 @@
 import * as React from "react";
 import { Layers } from "lucide-react";
 
-import { Switch } from "@/components/ui";
+import { FixChip, Switch } from "@/components/ui";
 import { useToast } from "@/components/ui/Toast";
 import { bridge } from "@/lib/api";
-import type { Profile, ProfileId } from "@/lib/types";
+import type { OutputPreview, Profile, ProfileId } from "@/lib/types";
 
 const LEAD: React.CSSProperties = {
   marginTop: 10,
@@ -30,6 +30,27 @@ const MICRO: { key: BooleanKey; label: string }[] = [
   { key: "codeConventions", label: "Code symbols" },
   { key: "fillers", label: "Strip fillers" },
 ];
+
+const STEPS: { title: string; body: string }[] = [
+  {
+    title: "Snippets",
+    body: "Spoken triggers expand to the text you saved.",
+  },
+  {
+    title: "Vocabulary",
+    body: "Names on your list replace near-misses and bias the recogniser.",
+  },
+  {
+    title: "Profile rules",
+    body: "Capitals, punctuation, numbers, commands and symbols for the active app.",
+  },
+  {
+    title: "Insert",
+    body: "Types or pastes into the focused app. Never a password field or admin window.",
+  },
+];
+
+const SAMPLE = "um so let's ship the the beta on friday";
 
 function MicroToggle({
   label,
@@ -67,52 +88,15 @@ function MicroToggle({
   );
 }
 
-function Loading() {
-  return (
-    <>
-      <h1 className="h1">Profiles</h1>
-      <p style={LEAD}>
-        Aethr adapts formatting to the app you&rsquo;re in. Only capitals,
-        punctuation and structure change — the meaning stays yours.
-      </p>
-      <div className="col" aria-hidden style={{ marginTop: 32, gap: 26 }}>
-        {[0, 1, 2].map((i) => (
-          <div
-            key={i}
-            className="col"
-            style={{
-              gap: 10,
-              paddingTop: i === 0 ? 0 : 26,
-              borderTop: i === 0 ? "none" : "1px solid var(--line)",
-            }}
-          >
-            <span
-              style={{
-                height: 14,
-                width: 120,
-                borderRadius: 6,
-                background: "var(--ink-750)",
-              }}
-            />
-            <span
-              style={{
-                height: 10,
-                width: "42%",
-                borderRadius: 5,
-                background: "var(--ink-750)",
-                opacity: 0.7,
-              }}
-            />
-          </div>
-        ))}
-      </div>
-    </>
-  );
-}
-
 export function ProfilesView() {
   const toast = useToast();
   const [profiles, setProfiles] = React.useState<Profile[] | null>(null);
+  const [draft, setDraft] = React.useState(SAMPLE);
+  const [previewProfile, setPreviewProfile] = React.useState<ProfileId>("chat");
+  const [preview, setPreview] = React.useState<OutputPreview | null>(null);
+  const [previewError, setPreviewError] = React.useState<string | null>(null);
+  const [previewing, setPreviewing] = React.useState(false);
+  const [previewRev, setPreviewRev] = React.useState(0);
 
   React.useEffect(() => {
     let alive = true;
@@ -131,20 +115,63 @@ export function ProfilesView() {
     };
   }, [toast]);
 
+  // Live preview against the real backend rule engine (browser preview uses a
+  // rough client-side stand-in). Debounced so typing stays smooth.
+  React.useEffect(() => {
+    const text = draft.trim();
+    if (!text) {
+      setPreview(null);
+      setPreviewError(null);
+      setPreviewing(false);
+      return;
+    }
+    let alive = true;
+    setPreviewing(true);
+    const timer = window.setTimeout(() => {
+      bridge
+        .previewOutput(text, previewProfile)
+        .then((result) => {
+          if (!alive) return;
+          setPreview(result);
+          setPreviewError(null);
+        })
+        .catch((error) => {
+          if (!alive) return;
+          setPreview(null);
+          setPreviewError(
+            error instanceof Error ? error.message : String(error ?? "Preview failed.")
+          );
+        })
+        .finally(() => {
+          if (alive) setPreviewing(false);
+        });
+    }, 160);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [draft, previewProfile, previewRev]);
+
   const apply = (id: ProfileId, patch: Partial<Profile>) => {
     setProfiles((prev) =>
       prev ? prev.map((p) => (p.id === id ? { ...p, ...patch } : p)) : prev
     );
-    void bridge.updateProfile(id, patch).catch(() => {
-      toast("Couldn't save that profile.", "info");
-      void bridge
-        .getProfiles()
-        .then(setProfiles)
-        .catch(() => {});
-    });
+    void bridge
+      .updateProfile(id, patch)
+      .then(() => setPreviewRev((rev) => rev + 1))
+      .catch(() => {
+        toast("Couldn't save that profile.", "info");
+        void bridge
+          .getProfiles()
+          .then(setProfiles)
+          .catch(() => {});
+      });
   };
 
-  if (!profiles) return <Loading />;
+  const previewLabel =
+    profiles?.find((p) => p.id === previewProfile)?.label ?? "Generic";
+  const snippetExpanded =
+    preview !== null && preview.expanded !== preview.raw && preview.expanded.length > 0;
 
   return (
     <>
@@ -154,21 +181,119 @@ export function ProfilesView() {
         punctuation and structure change — the meaning stays yours.
       </p>
 
-      {profiles.length === 0 ? (
+      {/* ---- Output: steps + try it ---- */}
+      <section className="output-grid" data-find="try">
+        <div className="output-steps">
+          <h2 className="h3">What runs on every dictation</h2>
+          <ol className="output-steps__list">
+            {STEPS.map((step, i) => (
+              <li key={step.title}>
+                <span className="output-steps__num" aria-hidden>
+                  {i + 1}
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <span className="output-steps__title">{step.title}</span>
+                  <p>{step.body}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+
+        <div className="output-try">
+          <div className="output-try__head">
+            <h2 className="h3">Try it</h2>
+            <label className="output-select">
+              <span className="sr-only">Profile to preview</span>
+              <select
+                value={previewProfile}
+                aria-label="Profile to preview"
+                onChange={(e) => setPreviewProfile(e.target.value as ProfileId)}
+              >
+                {(profiles ?? []).map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <p className="output-try__hint">
+            Type a sentence the way you&rsquo;d say it. Aethr runs the real rules
+            for this profile; nothing is recorded.
+          </p>
+          <textarea
+            className="input textarea output-try__input"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            rows={3}
+            spellCheck={false}
+            aria-label="Sentence to preview"
+            placeholder="Say something…"
+          />
+
+          <div className="output-try__result" aria-live="polite">
+            {!draft.trim() ? (
+              <p className="output-try__placeholder">
+                Your preview appears here as you type.
+              </p>
+            ) : previewError ? (
+              <p className="output-try__error">{previewError}</p>
+            ) : preview ? (
+              <>
+                <div className="output-pair">
+                  <div>
+                    <span className="output-pair__label">You said</span>
+                    <p className="output-pair__raw">{preview.raw}</p>
+                  </div>
+                  <div>
+                    <span className="output-pair__label">
+                      Aethr writes · {previewLabel}
+                    </span>
+                    <p className="output-pair__final">{preview.final || "—"}</p>
+                  </div>
+                </div>
+                {snippetExpanded && (
+                  <p className="output-try__snippet">
+                    Snippets expanded: {preview.expanded}
+                  </p>
+                )}
+                {preview.fixes.length > 0 && (
+                  <div className="row wrap" style={{ gap: 6, marginTop: 12 }}>
+                    {preview.fixes.map((fix, i) => (
+                      <FixChip key={`${fix.kind}-${fix.label}-${i}`} fix={fix} />
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="output-try__placeholder">
+                {previewing ? "Running the rules…" : "Your preview appears here."}
+              </p>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {profiles && profiles.length === 0 ? (
         <div className="hint-bar" style={{ marginTop: 40 }}>
           <Layers />
           <span>
             Profiles couldn&rsquo;t be loaded. Reopen settings to try again.
           </span>
         </div>
-      ) : (
-        <>
+      ) : profiles ? (
+        <div data-find="profiles">
+          <div className="output-profiles-head">
+            <h2 className="h3">Profiles</h2>
+            <span>One per kind of app. All start enabled.</span>
+          </div>
           {profiles.map((profile) => (
             <section
               key={profile.id}
               style={{
-                marginTop: 28,
-                paddingTop: 26,
+                marginTop: 20,
+                paddingTop: 24,
                 paddingBottom: 8,
                 borderTop: "1px solid var(--line)",
               }}
@@ -269,8 +394,8 @@ export function ProfilesView() {
               know what Aethr will do before you speak.
             </span>
           </div>
-        </>
-      )}
+        </div>
+      ) : null}
     </>
   );
 }

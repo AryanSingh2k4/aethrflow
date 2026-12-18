@@ -69,13 +69,15 @@ export default function Home() {
           </div>
 
           <div className="container hero-inner">
-            <div className="hero-eyebrow">
-              <span className="eyebrow-dot" aria-hidden="true" />
-              <span>Offline dictation for Windows</span>
-              <span className="eyebrow-sep" aria-hidden="true">
-                /
+            <div className="hero-kicker">
+              <span className="pill-wave hero-kicker-wave" aria-hidden="true">
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <span key={i} style={{ animationDelay: `${i * 90}ms` }} />
+                ))}
               </span>
-              <span className="eyebrow-beta">v{VERSION} beta</span>
+              <span className="hero-kicker-text">Offline dictation for Windows</span>
+              <span className="hero-kicker-rule" aria-hidden="true" />
+              <span className="hero-kicker-version serif">v{VERSION} beta</span>
             </div>
 
             <SplitHeading

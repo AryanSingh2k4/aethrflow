@@ -450,33 +450,57 @@ svg {
   text-align: center;
 }
 
-.hero-eyebrow {
+.hero-kicker {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 7px 16px;
-  border-radius: 999px;
-  border: 1px solid var(--line-strong);
-  background: var(--card);
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  animation: kicker-in 0.85s var(--ease) both;
+}
+
+@keyframes kicker-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.hero-kicker-wave {
+  height: 17px;
+  gap: 3px;
+}
+
+.hero-kicker-wave span {
+  width: 3px;
+}
+
+.hero-kicker-text {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.17em;
+  text-transform: uppercase;
   color: var(--ink-2);
 }
 
-.eyebrow-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--tomato);
+.hero-kicker-rule {
+  width: 30px;
+  height: 1px;
+  background: var(--line-strong);
 }
 
-.eyebrow-sep {
-  color: var(--faint);
-}
-
-.eyebrow-beta {
+.hero-kicker-version {
+  font-family: var(--serif);
+  font-size: 19px;
+  font-style: italic;
+  font-weight: 500;
+  letter-spacing: 0;
   color: var(--oxblood);
+  white-space: nowrap;
 }
 
 .hero-title {
@@ -3277,10 +3301,21 @@ svg {
     max-width: 360px;
   }
 
-  .hero-eyebrow {
-    font-size: 12.5px;
-    padding: 6px 12px;
-    gap: 7px;
+  .hero-kicker {
+    gap: 9px;
+  }
+
+  .hero-kicker-text {
+    font-size: 11.5px;
+    letter-spacing: 0.13em;
+  }
+
+  .hero-kicker-rule {
+    width: 18px;
+  }
+
+  .hero-kicker-version {
+    font-size: 17px;
   }
 
   .race-card {

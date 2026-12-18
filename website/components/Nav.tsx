@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Lockup } from "./Brand";
 import { WindowsGlyph } from "./Icons";
 import { DOWNLOAD_URL } from "@/lib/links";
@@ -16,16 +16,11 @@ const LINKS = [
 export default function Nav() {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
-  const progressRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
     let raf = 0;
     const update = () => {
       raf = 0;
-      const doc = document.documentElement;
-      const max = doc.scrollHeight - window.innerHeight;
-      const p = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
-      if (progressRef.current) progressRef.current.style.transform = `scaleX(${p})`;
       setScrolled(window.scrollY > 12);
     };
     const onScroll = () => {
@@ -33,10 +28,8 @@ export default function Nav() {
     };
     update();
     window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
     return () => {
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
       if (raf) cancelAnimationFrame(raf);
     };
   }, []);
@@ -50,10 +43,6 @@ export default function Nav() {
 
   return (
     <>
-      <div className="scroll-progress" aria-hidden="true">
-        <span ref={progressRef} />
-      </div>
-
       <header className={`nav ${scrolled ? "is-scrolled" : ""}`}>
         <div className="nav-inner">
           <a href="#top" className="nav-brand" aria-label="Aethr Flow, home">

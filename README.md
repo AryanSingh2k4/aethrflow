@@ -14,8 +14,26 @@ Profiles and per-app overrides reach the pipeline.
 
 ## Run it
 
+The Windows beta is available as source. There is no prebuilt installer in
+GitHub Releases yet. To build it on Windows 10 or 11, install Node.js 22 LTS,
+Git, and the [Tauri prerequisites for Windows](https://v2.tauri.app/start/prerequisites/#windows)
+including the Microsoft C++ desktop build tools, WebView2, and stable Rust.
+
+```powershell
+git clone https://github.com/AryanSingh2k4/aethrflow.git
+cd aethrflow
+npm ci
+npm run bundle
+```
+
+Find the generated installers under `src-tauri/target/release/bundle/` in
+the `nsis` and `msi` folders. Local builds are unsigned. To run the app
+directly from the same checkout, use `npm run app`.
+
+### Development
+
 ```bash
-npm install
+npm ci
 npm run dev          # UI only, in a browser — fastest loop
 npm run app          # full Tauri app
 npm run build        # type-check + production bundle

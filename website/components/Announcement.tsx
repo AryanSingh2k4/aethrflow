@@ -1,23 +1,30 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { VERSION } from "@/lib/links";
 
 const STORAGE_KEY = "aethr-announce-dismissed-v1";
 
-export default function Announcement() {
-  const [visible, setVisible] = useState(true);
+function subscribe(listener: () => void) {
+  window.addEventListener("storage", listener);
+  return () => window.removeEventListener("storage", listener);
+}
 
-  useEffect(() => {
-    try {
-      if (window.localStorage.getItem(STORAGE_KEY) === "1") setVisible(false);
-    } catch {
-      /* storage can be blocked; keep the bar visible */
-    }
-  }, []);
+function isDismissed() {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export default function Announcement() {
+  const [closed, setClosed] = useState(false);
+  const dismissed = useSyncExternalStore(subscribe, isDismissed, () => false);
+  const visible = !closed && !dismissed;
 
   const dismiss = () => {
-    setVisible(false);
+    setClosed(true);
     try {
       window.localStorage.setItem(STORAGE_KEY, "1");
     } catch {
@@ -38,7 +45,7 @@ export default function Announcement() {
           <span className="announce-text">
             Aethr Flow {VERSION} is in beta. The whole app is free while it lasts.
           </span>
-          <a href="#beta">What happens at 1.0</a>
+          <a href="#beta" tabIndex={visible ? 0 : -1}>What happens at 1.0</a>
         </div>
       </div>
       <button

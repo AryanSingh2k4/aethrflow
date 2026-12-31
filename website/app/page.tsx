@@ -19,7 +19,7 @@ import {
 } from "@/components/Icons";
 import {
   CHANGELOG_URL,
-  DOWNLOAD_URL,
+  SETUP_URL,
   ENTERPRISE_URL,
   REPO_URL,
   VERSION,
@@ -96,12 +96,12 @@ export default function Home() {
             <div className="hero-ctas">
               <a
                 className="btn btn-ink btn-lg"
-                href={DOWNLOAD_URL}
+                href={SETUP_URL}
                 target="_blank"
                 rel="noreferrer"
               >
                 <WindowsGlyph />
-                Download for Windows
+                Windows setup
               </a>
               <a className="btn btn-ghost btn-lg" href="#how">
                 See how it cleans
@@ -110,7 +110,7 @@ export default function Home() {
             </div>
 
             <p className="hero-fine">
-              Free while in beta <span>·</span> No account <span>·</span> No upload{" "}
+              Build from source <span>·</span> No account <span>·</span> No upload{" "}
               <span>·</span> Windows 10 &amp; 11
             </p>
           </div>
@@ -529,12 +529,12 @@ export default function Home() {
               <div className="beta-cta">
                 <a
                   className="btn btn-ink btn-lg"
-                  href={DOWNLOAD_URL}
+                  href={SETUP_URL}
                   target="_blank"
                   rel="noreferrer"
                 >
                   <WindowsGlyph />
-                  Download for Windows
+                  Windows setup
                 </a>
                 <span className="beta-cta-note">
                   Windows 10 &amp; 11
@@ -622,18 +622,18 @@ export default function Home() {
                 lines={["Stop typing what you", "could *just say.*"]}
               />
               <p className="final-sub">
-                Download once. Hold a key. Speak your mind. Aethr Flow handles the rest, on your
+                Build the beta. Hold a key. Speak your mind. Aethr Flow handles the rest, on your
                 machine.
               </p>
               <div className="final-ctas">
                 <a
                   className="btn btn-ink btn-lg"
-                  href={DOWNLOAD_URL}
+                  href={SETUP_URL}
                   target="_blank"
                   rel="noreferrer"
                 >
                   <WindowsGlyph />
-                  Download for Windows
+                  Windows setup
                 </a>
                 <a
                   className="btn btn-ghost btn-lg"
@@ -698,8 +698,8 @@ export default function Home() {
               </div>
               <div>
                 <h4>Elsewhere</h4>
-                <a href={DOWNLOAD_URL} target="_blank" rel="noreferrer">
-                  Download
+                <a href={SETUP_URL} target="_blank" rel="noreferrer">
+                  Windows setup
                 </a>
                 <a href={CHANGELOG_URL} target="_blank" rel="noreferrer">
                   Changelog

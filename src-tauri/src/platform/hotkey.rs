@@ -56,14 +56,13 @@ pub fn configure_ptt(vk: u32, enabled: bool) {
 #[cfg(target_os = "windows")]
 mod imp {
     use super::*;
-    use std::sync::OnceLock;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-    use std::sync::Arc;
+    use std::sync::OnceLock;
 
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetMessageW, KBDLLHOOKSTRUCT, MSG, SetWindowsHookExW, UnhookWindowsHookEx,
-        HC_ACTION, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+        CallNextHookEx, GetMessageW, SetWindowsHookExW, UnhookWindowsHookEx, HC_ACTION,
+        KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
 
     /// Global Ctrl+Alt+V re-pastes the last dictation. It lives on its own
@@ -101,10 +100,11 @@ mod imp {
                 if r.0 <= 0 {
                     break;
                 }
-                if msg.message == WM_HOTKEY && msg.wParam.0 as i32 == PASTE_LAST_ID {
-                    if tx.send(HotkeyEvent::PasteLast).is_err() {
-                        break;
-                    }
+                if msg.message == WM_HOTKEY
+                    && msg.wParam.0 as i32 == PASTE_LAST_ID
+                    && tx.send(HotkeyEvent::PasteLast).is_err()
+                {
+                    break;
                 }
             }
 
@@ -112,19 +112,16 @@ mod imp {
         });
     }
 
-    struct HookCtx {
-        tx: Sender<HotkeyEvent>,
-    }
-
-    /// One hook exists per process, and the hook procedure is a bare `extern fn`
-    /// with no user-data pointer on Windows, so it reaches state through these.
-    static mut HOOK_CTX: Option<Arc<HookCtx>> = None;
     static PTT_VK: AtomicU32 = AtomicU32::new(0xA3); // Right Ctrl
     static PTT_ENABLED: AtomicBool = AtomicBool::new(false);
     static PTT_HOLDING: AtomicBool = AtomicBool::new(false);
     static PTT_TX: OnceLock<Sender<HotkeyEvent>> = OnceLock::new();
 
     pub(super) fn configure(vk: u32, enabled: bool) {
+        // Saving unrelated settings must not end a take in progress.
+        if PTT_ENABLED.load(Ordering::SeqCst) == enabled && PTT_VK.load(Ordering::SeqCst) == vk {
+            return;
+        }
         // If settings change while the trigger key is held, synthesize its
         // release before changing modes. Otherwise the next press can be
         // mistaken for auto-repeat and the gesture state remains stuck.
@@ -140,23 +137,18 @@ mod imp {
 
     pub fn spawn_ptt(tx: Sender<HotkeyEvent>) {
         let report = tx.clone();
-        let _ = PTT_TX.set(tx.clone());
-        let ctx = Arc::new(HookCtx {
-            tx,
-        });
+        if PTT_TX.set(tx).is_err() {
+            return;
+        }
 
         std::thread::spawn(move || unsafe {
-            HOOK_CTX = Some(ctx);
-
             let hook = match SetWindowsHookExW(
                 WH_KEYBOARD_LL,
                 Some(hook_proc),
                 HINSTANCE(std::ptr::null_mut()),
                 0,
             ) {
-                Ok(h) => {
-                    h
-                }
+                Ok(h) => h,
                 Err(_) => {
                     // Silence here would look exactly like "push-to-talk does
                     // nothing": say why instead of failing quietly.
@@ -185,7 +177,7 @@ mod imp {
             return CallNextHookEx(None, code, wparam, lparam);
         }
 
-        let Some(ctx) = (*(&raw const HOOK_CTX)).as_ref() else {
+        let Some(tx) = PTT_TX.get() else {
             return CallNextHookEx(None, code, wparam, lparam);
         };
 
@@ -209,13 +201,9 @@ mod imp {
             // Ignore auto-repeat: only edge transitions matter, and a missed
             // key-up must not wedge the app in "recording".
             if down && !PTT_HOLDING.swap(true, Ordering::SeqCst) {
-                let _ = ctx
-                    .tx
-                    .send(HotkeyEvent::PushDown(std::time::Instant::now()));
+                let _ = tx.send(HotkeyEvent::PushDown(std::time::Instant::now()));
             } else if up && PTT_HOLDING.swap(false, Ordering::SeqCst) {
-                let _ = ctx
-                    .tx
-                    .send(HotkeyEvent::PushUp(std::time::Instant::now()));
+                let _ = tx.send(HotkeyEvent::PushUp(std::time::Instant::now()));
             }
 
             // Caps Lock is a trigger here, not a modifier. Swallow it so the

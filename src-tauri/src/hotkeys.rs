@@ -320,7 +320,9 @@ mod imp {
     }
 
     pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-        mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        mutex
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Post the rebind command. Windows refuses thread messages until the
@@ -373,12 +375,8 @@ mod imp {
         // Drop may have raced us before the id was published. `Drop` stores
         // `shutdown` before reading the id, so one of the two observes the other.
         if shutdown.load(Ordering::SeqCst) {
-            let _ = TOGGLE_THREAD_ID.compare_exchange(
-                thread_id,
-                0,
-                Ordering::SeqCst,
-                Ordering::SeqCst,
-            );
+            let _ =
+                TOGGLE_THREAD_ID.compare_exchange(thread_id, 0, Ordering::SeqCst, Ordering::SeqCst);
             return;
         }
 
@@ -390,12 +388,8 @@ mod imp {
         // are needed for a clean exit.
         if shutdown.load(Ordering::SeqCst) {
             let _ = unsafe { UnregisterHotKey(hwnd, HOTKEY_ID) };
-            let _ = TOGGLE_THREAD_ID.compare_exchange(
-                thread_id,
-                0,
-                Ordering::SeqCst,
-                Ordering::SeqCst,
-            );
+            let _ =
+                TOGGLE_THREAD_ID.compare_exchange(thread_id, 0, Ordering::SeqCst, Ordering::SeqCst);
             return;
         }
 
@@ -420,8 +414,7 @@ mod imp {
 
         // SAFETY: unregistering on the thread that registered the key.
         let _ = unsafe { UnregisterHotKey(hwnd, HOTKEY_ID) };
-        let _ =
-            TOGGLE_THREAD_ID.compare_exchange(thread_id, 0, Ordering::SeqCst, Ordering::SeqCst);
+        let _ = TOGGLE_THREAD_ID.compare_exchange(thread_id, 0, Ordering::SeqCst, Ordering::SeqCst);
     }
 
     /// Register the initial/pending combination on startup. There is no previous

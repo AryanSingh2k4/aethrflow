@@ -497,7 +497,8 @@ impl Capture {
     }
 
     /// Begins buffering audio. Idempotent while already recording.
-    pub fn start(&mut self) -> Result<(), AudioError> {        let (reply, response) = mpsc::channel();
+    pub fn start(&mut self) -> Result<(), AudioError> {
+        let (reply, response) = mpsc::channel();
         if self.sender.send(Command::Start { reply }).is_err() {
             return Err(AudioError::WorkerStopped);
         }
@@ -964,7 +965,10 @@ mod tests {
 
     #[test]
     fn device_id_keeps_name_as_fallback_when_enumeration_index_changes() {
-        assert_eq!(device_name_from_id("1::Microphone Array"), "Microphone Array");
+        assert_eq!(
+            device_name_from_id("1::Microphone Array"),
+            "Microphone Array"
+        );
         assert_eq!(device_name_from_id("Microphone Array"), "Microphone Array");
     }
 

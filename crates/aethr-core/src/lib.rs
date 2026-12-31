@@ -56,6 +56,7 @@ pub mod ports;
 pub mod profiles;
 pub mod session;
 pub mod settings;
+pub mod snippets;
 
 // Convenient crate-root re-exports; the module paths remain the canonical API.
 pub use history::{prune, should_record, Dictation, JsonStore, MemoryStore, Store, StoreError};

@@ -64,8 +64,8 @@ impl AppState {
         let design_marker = persist::data_dir().join("design-v3");
         let fresh_design = !design_marker.exists();
 
-        let mut settings = persist::load::<Settings>("settings.json")
-            .unwrap_or_else(|_| Settings::default());
+        let mut settings =
+            persist::load::<Settings>("settings.json").unwrap_or_else(|_| Settings::default());
 
         if fresh_design {
             settings.theme = aethr_core::settings::Theme::Ink;
@@ -98,8 +98,7 @@ impl AppState {
             };
             let _ = persist::save("settings.json", &settings);
         }
-        if crate::platform::key_to_vk(&settings.ptt_key).is_none()
-            || settings.ptt_key == "LeftAlt"
+        if crate::platform::key_to_vk(&settings.ptt_key).is_none() || settings.ptt_key == "LeftAlt"
         {
             // A lone Alt opens the menu bar in most apps, which steals focus
             // mid-dictation. F8 is the better fallback for keyboards without a
@@ -146,10 +145,11 @@ impl AppState {
 
         let apps = persist::load::<AppsFile>("apps.json").unwrap_or_default();
 
+        let dictations = load_history(settings.retention_days.days());
         Self {
             settings,
             profiles: bundled,
-            dictations: load_history(),
+            dictations,
             terms: persist::load("terms.json").unwrap_or_default(),
             snippets: persist::load("snippets.json").unwrap_or_default(),
             app_overrides: apps.overrides,
@@ -173,32 +173,56 @@ impl AppState {
         self.known_apps.insert(key, at);
     }
 
-    pub fn save_apps(&self) {
+    pub fn save_apps(&self) -> Result<(), String> {
         let file = AppsFile {
             overrides: self.app_overrides.clone(),
             known: self.known_apps.clone(),
         };
-        let _ = persist::save("apps.json", &file);
+        persist::save("apps.json", &file)
     }
 
-    pub fn save_settings(&self) {
-        let _ = persist::save("settings.json", &self.settings);
+    pub fn replace_apps(
+        &mut self,
+        overrides: BTreeMap<String, ProfileId>,
+        known: BTreeMap<String, i64>,
+    ) -> Result<(), String> {
+        let next = AppsFile { overrides, known };
+        persist::save("apps.json", &next)?;
+        self.app_overrides = next.overrides;
+        self.known_apps = next.known;
+        Ok(())
     }
 
-    pub fn save_profiles(&self) {
-        let _ = persist::save("profiles.json", &self.profiles);
+    /// Enforce expiry even when a tray session spans multiple days.
+    pub fn prune_history(&mut self) -> Result<(), String> {
+        let before = self.dictations.len();
+        aethr_core::history::prune(
+            &mut self.dictations,
+            now_ms(),
+            self.settings.retention_days.days(),
+        );
+        if before != self.dictations.len() {
+            persist::save("history.json", &self.dictations)?;
+        }
+        Ok(())
     }
 
-    pub fn save_history(&self) {
-        let _ = persist::save("history.json", &self.dictations);
+    pub fn edit_history(&mut self, edit: impl FnOnce(&mut Vec<Dictation>)) -> Result<(), String> {
+        let mut rows = self.dictations.clone();
+        edit(&mut rows);
+        aethr_core::history::prune(&mut rows, now_ms(), self.settings.retention_days.days());
+        persist::replace("history.json", &mut self.dictations, rows)
     }
 
-    pub fn save_terms(&self) {
-        let _ = persist::save("terms.json", &self.terms);
-    }
-
-    pub fn save_snippets(&self) {
-        let _ = persist::save("snippets.json", &self.snippets);
+    // Keep a new take available for recovery in this session if disk I/O fails.
+    pub fn record(&mut self, row: Dictation) -> Result<(), String> {
+        self.dictations.insert(0, row);
+        aethr_core::history::prune(
+            &mut self.dictations,
+            now_ms(),
+            self.settings.retention_days.days(),
+        );
+        persist::save("history.json", &self.dictations)
     }
 }
 
@@ -225,11 +249,8 @@ pub fn basename(exe: &str) -> String {
 /// Load history and apply the user's retention window immediately, so a
 /// "delete after 30 days" promise is honoured on launch rather than only when
 /// the UI happens to be open.
-fn load_history() -> Vec<Dictation> {
+fn load_history(days: u16) -> Vec<Dictation> {
     let mut rows: Vec<Dictation> = persist::load("history.json").unwrap_or_default();
-    let days = persist::load::<Settings>("settings.json")
-        .map(|s| s.retention_days.days())
-        .unwrap_or_else(|_| Settings::default().retention_days.days());
     let before = rows.len();
     aethr_core::history::prune(&mut rows, now_ms(), days);
     if rows.len() != before {
@@ -251,84 +272,17 @@ pub fn now_ms() -> i64 {
 /* Stats — derived, never stored.                                      */
 /* ------------------------------------------------------------------ */
 
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Stats {
-    pub words_today: u64,
-    pub words_week: u64,
-    pub time_saved_min: u64,
-    pub streak_days: u32,
-    pub avg_latency_ms: u32,
-    pub corrections_fixed: u64,
-    pub acceptance_rate: f64,
-}
-
-const TYPING_WPM: u64 = 40;
+pub use aethr_core::history::Stats;
 
 pub fn compute_stats(dictations: &[Dictation], now_ms: i64) -> Stats {
-    let day = 86_400_000i64;
-    let today_start = now_ms - (now_ms % day);
-    let week_start = today_start - 6 * day;
+    use chrono::{Datelike, Local, TimeZone};
 
-    let mut words_today = 0u64;
-    let mut words_week = 0u64;
-    let mut latency_sum = 0u64;
-    let mut latency_n = 0u64;
-    let mut corrections = 0u64;
-    let mut days_with_activity: Vec<i64> = Vec::new();
-
-    for d in dictations {
-        let w = d.words() as u64;
-        if d.at >= today_start {
-            words_today += w;
-        }
-        if d.at >= week_start {
-            words_week += w;
-        }
-        latency_sum += d.latency_ms as u64;
-        latency_n += 1;
-        corrections += d.fixes.len() as u64;
-        days_with_activity.push(d.at - (d.at % day));
-    }
-
-    // Consecutive days ending today (or yesterday, so a morning check-in
-    // before the first dictation doesn't show a broken streak).
-    days_with_activity.sort_unstable();
-    days_with_activity.dedup();
-    let mut streak = 0u32;
-    let mut cursor = today_start;
-    loop {
-        if days_with_activity.binary_search(&cursor).is_ok() {
-            streak += 1;
-            cursor -= day;
-        } else if streak == 0 && cursor == today_start {
-            cursor -= day; // allow "yesterday" to keep the streak alive
-            if days_with_activity.binary_search(&cursor).is_err() {
-                break;
-            }
-        } else {
-            break;
-        }
-    }
-
-    let words_week_f = words_week as f64;
-    Stats {
-        words_today,
-        words_week,
-        time_saved_min: words_week.saturating_mul(60) / TYPING_WPM.max(1),
-        streak_days: streak,
-        avg_latency_ms: if latency_n == 0 {
-            0
-        } else {
-            (latency_sum / latency_n) as u32
-        },
-        corrections_fixed: corrections,
-        acceptance_rate: if words_week_f == 0.0 {
-            0.0
-        } else {
-            ((words_week_f - corrections as f64) / words_week_f).clamp(0.0, 1.0)
-        },
-    }
+    aethr_core::history::compute_stats(dictations, now_ms, |timestamp| {
+        Local
+            .timestamp_millis_opt(timestamp)
+            .single()
+            .map(|t| t.num_days_from_ce())
+    })
 }
 
 /* ------------------------------------------------------------------ */
@@ -342,6 +296,17 @@ pub mod persist {
     use serde::de::DeserializeOwned;
     use serde::Serialize;
 
+    // Each test thread gets a fresh data directory, including on a developer's
+    // Windows machine with real dictations in APPDATA.
+    #[cfg(test)]
+    pub fn data_dir() -> PathBuf {
+        thread_local! {
+            static DIR: tempfile::TempDir = tempfile::tempdir().expect("test data directory");
+        }
+        DIR.with(|dir| dir.path().to_owned())
+    }
+
+    #[cfg(not(test))]
     pub fn data_dir() -> PathBuf {
         let base = std::env::var_os("APPDATA")
             .map(PathBuf::from)
@@ -362,8 +327,19 @@ pub mod persist {
         let path = dir.join(name);
         let tmp = dir.join(format!(".{name}.tmp"));
         let raw = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-        fs::write(&tmp, raw).map_err(|e| e.to_string())?;
-        fs::rename(&tmp, &path).map_err(|e| e.to_string())
+        fs::write(&tmp, raw)
+            .and_then(|()| fs::rename(&tmp, &path))
+            .map_err(|e| {
+                let _ = fs::remove_file(&tmp);
+                format!("Could not save {name}: {e}")
+            })
+    }
+
+    /// Only publish a user edit to readers once the file has been replaced.
+    pub fn replace<T: Serialize>(name: &str, current: &mut T, next: T) -> Result<(), String> {
+        save(name, &next)?;
+        *current = next;
+        Ok(())
     }
 
     pub fn history_path() -> PathBuf {
@@ -375,4 +351,68 @@ pub mod persist {
 #[allow(dead_code)]
 fn _keep_history_path() -> std::path::PathBuf {
     persist::history_path()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aethr_core::settings::RetentionDays;
+
+    fn take(id: &str, at: i64) -> Dictation {
+        Dictation {
+            id: id.into(),
+            at,
+            raw: "hello".into(),
+            final_text: "Hello.".into(),
+            app: "Editor".into(),
+            profile: ProfileId::Generic,
+            duration_ms: 500,
+            latency_ms: 100,
+            fixes: Vec::new(),
+            engine: None,
+            pinned: false,
+        }
+    }
+
+    #[test]
+    fn forever_survives_more_than_500_takes_and_a_restart() {
+        let mut state = AppState::load();
+        state.settings.retention_days = RetentionDays::Forever;
+        persist::save("settings.json", &state.settings).unwrap();
+        state.dictations = (0..500).map(|i| take(&i.to_string(), 0)).collect();
+        state.record(take("new", now_ms())).unwrap();
+        let reloaded = AppState::load();
+        assert_eq!(reloaded.dictations.len(), 501);
+        assert_eq!(reloaded.dictations.first().unwrap().id, "new");
+    }
+
+    #[test]
+    fn retention_applies_while_running_and_immediately_after_unpin() {
+        let mut state = AppState::load();
+        state.settings.retention_days = RetentionDays::Seven;
+        state.dictations = vec![
+            take("expired", 0),
+            Dictation {
+                pinned: true,
+                ..take("pinned", 0)
+            },
+        ];
+        state.record(take("new", now_ms())).unwrap();
+        assert_eq!(state.dictations.len(), 2);
+        state.edit_history(|rows| rows[1].pinned = false).unwrap();
+        let disk: Vec<Dictation> = persist::load("history.json").unwrap();
+        assert_eq!(disk.len(), 1);
+        assert_eq!(disk[0].id, "new");
+    }
+
+    #[test]
+    fn failed_deletion_keeps_the_previously_saved_history_visible() {
+        let mut state = AppState::load();
+        state.record(take("keep", now_ms())).unwrap();
+        // A directory at the temporary file path fails even with elevated permissions.
+        std::fs::create_dir(persist::data_dir().join(".history.json.tmp")).unwrap();
+        assert!(state.edit_history(Vec::clear).is_err());
+        assert_eq!(state.dictations.len(), 1);
+        assert_eq!(state.dictations, AppState::load().dictations);
+    }
 }

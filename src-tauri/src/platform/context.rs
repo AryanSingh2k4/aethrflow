@@ -65,6 +65,7 @@ pub struct WorkArea {
 
 #[cfg(target_os = "windows")]
 mod imp {
+    use windows::core::PWSTR;
     use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND};
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
@@ -76,10 +77,7 @@ mod imp {
         GetCurrentProcess, GetCurrentProcessId, OpenProcess, OpenProcessToken,
         QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId,
-    };
-    use windows::core::PWSTR;
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
     pub fn foreground_exe() -> Option<String> {
         unsafe {

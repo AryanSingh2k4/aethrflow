@@ -5,7 +5,7 @@ import { Button, EmptyState } from "@/components/ui";
 import { useToast } from "@/components/ui/Toast";
 import { bridge } from "@/lib/api";
 import { relTime } from "@/lib/format";
-import type { ProfileId } from "@/lib/types";
+import type { KnownApp, ProfileId } from "@/lib/types";
 
 const LEAD: React.CSSProperties = {
   marginTop: 8,
@@ -17,21 +17,6 @@ const LEAD: React.CSSProperties = {
 /* ------------------------------------------------------------------ */
 /* App-override surface                                                */
 /* ------------------------------------------------------------------ */
-
-interface KnownApp {
-  exe: string;
-  profile: ProfileId;
-  lastSeen: number;
-  overridden: boolean;
-}
-
-interface AppsBridge {
-  knownApps(): Promise<KnownApp[]>;
-  setAppOverride(exe: string, profile: ProfileId | null): Promise<void>;
-  clearAppOverrides(): Promise<void>;
-}
-
-const api = bridge as unknown as typeof bridge & AppsBridge;
 
 const PROFILES: { id: ProfileId; label: string }[] = [
   { id: "chat", label: "Chat" },
@@ -311,7 +296,7 @@ export function AppsView() {
   React.useEffect(() => {
     let alive = true;
 
-    api
+    bridge
       .knownApps()
       .then((next) => {
         if (alive) setApps(next);
@@ -336,7 +321,7 @@ export function AppsView() {
     setOverrides((prev) => ({ ...prev, [exe]: next === "" ? null : next }));
 
     try {
-      await api.setAppOverride(exe, next === "" ? null : next);
+      await bridge.setAppOverride(exe, next === "" ? null : next);
       toast(
         next === ""
           ? `${name} follows detection again`
@@ -353,20 +338,19 @@ export function AppsView() {
     }
   };
 
-  const overriddenExes = Object.keys(overrides).filter(
-    (exe) => overrides[exe] !== null && overrides[exe] !== undefined
-  );
-
-  const anyOverridden =
-    (apps?.some((app) => app.overridden) ?? false) || overriddenExes.length > 0;
+  const overrideFor = (app: KnownApp) =>
+    overrides[app.exe] === undefined
+      ? (app.overridden ? app.profile : "")
+      : (overrides[app.exe] ?? "");
+  const anyOverridden = apps?.some((app) => overrideFor(app) !== "");
 
   const resetAll = async () => {
     if (resetting || !anyOverridden) return;
     setResetting(true);
 
     try {
-      await api.clearAppOverrides();
-      const next = await api.knownApps();
+      await bridge.clearAppOverrides();
+      const next = await bridge.knownApps();
       setApps(next);
       setOverrides({});
       toast("Every app follows detection again");
@@ -463,15 +447,11 @@ export function AppsView() {
               </h3>
 
               {group.rows.map(({ app }) => {
-                const override = overrides[app.exe];
-                const value: ProfileId | "" =
-                  override === undefined ? app.profile : override ?? "";
-
                 return (
                   <AppRow
                     key={app.exe}
                     app={app}
-                    value={value}
+                    value={overrideFor(app)}
                     onChange={(next) => void setOverride(app, next)}
                   />
                 );

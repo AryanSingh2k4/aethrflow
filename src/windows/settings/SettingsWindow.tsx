@@ -134,14 +134,11 @@ export function SettingsWindow() {
 
   React.useEffect(() => {
     readTheme();
-    if (!bridge.isTauri) return;
+    const query = window.matchMedia("(prefers-color-scheme: dark)");
+    query.addEventListener("change", readTheme);
     let alive = true;
     let off: (() => void) | undefined;
-
-    void import("@tauri-apps/api/event")
-      .then(({ listen }) =>
-        listen("aethr://settings-changed", () => readTheme())
-      )
+    void bridge.onSettingsChanged(readTheme)
       .then((unlisten) => {
         if (alive) off = unlisten;
         else unlisten();
@@ -151,6 +148,7 @@ export function SettingsWindow() {
     return () => {
       alive = false;
       off?.();
+      query.removeEventListener("change", readTheme);
     };
   }, [readTheme]);
 
@@ -164,22 +162,21 @@ export function SettingsWindow() {
   // installed. Swallowing that is how "nothing happens" becomes a mystery.
   React.useEffect(() => {
     if (!bridge.isTauri) return;
-    let off: (() => void) | undefined;
+    const subscriptions: (() => void)[] = [];
     let cancelled = false;
 
-    import("@tauri-apps/api/event")
-      .then(({ listen }) =>
-        listen<string>("aethr://hotkey-error", (event) => toast(event.payload))
-      )
-      .then((unlisten) => {
-        if (cancelled) unlisten();
-        else off = unlisten;
-      })
-      .catch(() => {});
-
+    for (const name of ["aethr://hotkey-error", "aethr://storage-error"]) {
+      import("@tauri-apps/api/event")
+        .then(({ listen }) => listen<string>(name, (event) => toast(event.payload)))
+        .then((off) => {
+          if (cancelled) off();
+          else subscriptions.push(off);
+        })
+        .catch(() => {});
+    }
     return () => {
       cancelled = true;
-      off?.();
+      subscriptions.forEach((off) => off());
     };
   }, [toast]);
 
@@ -248,7 +245,8 @@ export function SettingsWindow() {
       await bridge.saveSettings({ theme: next });
       await bridge.setTheme(next);
     } catch {
-      /* the theme switch is cosmetic; never block on it */
+      readTheme();
+      toast("Couldn’t save that theme.", "info");
     }
   };
 

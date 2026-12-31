@@ -44,17 +44,12 @@ export function App() {
     readTheme();
     query.addEventListener("change", apply);
 
-    if (bridge.isTauri) {
-      void import("@tauri-apps/api/event")
-        .then(({ listen }) =>
-          listen("aethr://settings-changed", () => readTheme())
-        )
-        .then((off) => {
-          if (alive) offSettings = off;
-          else off();
-        })
-        .catch(() => {});
-    }
+    void bridge.onSettingsChanged(readTheme)
+      .then((off) => {
+        if (alive) offSettings = off;
+        else off();
+      })
+      .catch(() => {});
 
     // The overlay is a transient surface: no context menu, no selection.
     const stop = (e: Event) => e.preventDefault();

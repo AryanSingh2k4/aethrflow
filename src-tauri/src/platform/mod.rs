@@ -104,10 +104,7 @@ pub fn key_to_vk(key: &str) -> Option<u32> {
 /// This is the guard that stops an unusable binding from silently becoming
 /// something else — the regression where `{ mods: [], key: "Right Ctrl" }`
 /// registered a global bare spacebar.
-pub fn hotkey_binding(
-    mods: &[aethr_core::settings::HotkeyMod],
-    key: &str,
-) -> Option<(u32, u32)> {
+pub fn hotkey_binding(mods: &[aethr_core::settings::HotkeyMod], key: &str) -> Option<(u32, u32)> {
     use aethr_core::settings::HotkeyMod;
 
     if mods.is_empty() {

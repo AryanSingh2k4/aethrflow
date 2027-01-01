@@ -17,18 +17,6 @@ const EASE = [0.22, 1, 0.36, 1] as const;
 
 const BAR_HEIGHTS = [13, 19, 27, 33, 22, 36, 30, 20, 28, 34, 24, 16];
 
-async function closeOnboarding() {
-  if (bridge.isTauri) {
-    try {
-      await bridge.completeOnboarding();
-      return;
-    } catch {
-      /* fall through to the preview route */
-    }
-  }
-  window.location.hash = "#/home";
-}
-
 export function OnboardingWindow() {
   const toast = useToast();
   const reduceMotion = useReducedMotion();
@@ -45,7 +33,7 @@ export function OnboardingWindow() {
   } | null>(null);
   const [finishing, setFinishing] = React.useState(false);
 
-  const testTimer = React.useRef<number | null>(null);
+  const testSequence = React.useRef(0);
   const stageRef = React.useRef<HTMLElement | null>(null);
 
   React.useEffect(() => {
@@ -66,7 +54,7 @@ export function OnboardingWindow() {
 
   React.useEffect(
     () => () => {
-      if (testTimer.current !== null) window.clearTimeout(testTimer.current);
+      testSequence.current++;
     },
     []
   );
@@ -79,24 +67,23 @@ export function OnboardingWindow() {
   const selectMic = (id: string) => {
     setMicId(id);
     setTestState("idle");
-    if (testTimer.current !== null) {
-      window.clearTimeout(testTimer.current);
-      testTimer.current = null;
-    }
+    testSequence.current++;
+    setTestResult(null);
   };
 
   const testMic = async () => {
     if (testState === "testing") return;
+    const sequence = ++testSequence.current;
     setTestState("testing");
     try {
       // Real capture, real level. The old version was a timer that always
       // reported "heard clearly", so it could not reveal a blocked mic.
       const result = await bridge.testMic(micId || undefined);
-      setTestResult(result);
+      if (sequence === testSequence.current) setTestResult(result);
     } catch {
-      setTestResult(null);
+      if (sequence === testSequence.current) setTestResult(null);
     } finally {
-      setTestState("done");
+      if (sequence === testSequence.current) setTestState("done");
     }
   };
 
@@ -115,26 +102,19 @@ export function OnboardingWindow() {
     return () => window.clearTimeout(t);
   }, [testState, reduceMotion]);
 
-  const finish = async () => {
+  const finish = async (skip = false) => {
     if (finishing) return;
     setFinishing(true);
     try {
-      await bridge.saveSettings({
-        mode: "push-to-talk",
-        pttKey: "CapsLock",
-        micId,
-      });
-      toast("You’re set. Hold Caps Lock and speak.");
+      if (!skip) {
+        await bridge.saveSettings({ mode: "push-to-talk", pttKey: "CapsLock", micId });
+      }
+      await bridge.completeOnboarding();
     } catch {
-      toast("Saved on this machine. You can change it in Settings.", "info");
+      toast("Couldn’t finish setup. Please try again.", "info");
+    } finally {
+      setFinishing(false);
     }
-    await closeOnboarding();
-    setFinishing(false);
-  };
-
-  const skip = async () => {
-    toast("You can finish setup any time in Settings.");
-    await closeOnboarding();
   };
 
   const slideVariants: Variants = React.useMemo(
@@ -178,7 +158,8 @@ export function OnboardingWindow() {
         <button
           type="button"
           className="ob-skip"
-          onClick={() => void skip()}
+          disabled={finishing}
+          onClick={() => void finish(true)}
         >
           Skip
         </button>
@@ -280,9 +261,11 @@ export function OnboardingWindow() {
                       <div className="ob-sample__head">
                         <div>
                           <p className="ob-sample__text">
-                            {testResult?.silent
-                              ? "We didn’t hear anything."
-                              : "We heard you."}
+                            {!testResult
+                              ? "Microphone test failed."
+                              : testResult.silent
+                                ? "We didn’t hear anything."
+                                : "We heard you."}
                           </p>
                           <p className="ob-sample__meta">
                             {testResult?.silent

@@ -117,8 +117,8 @@ export function PrivacyView() {
       await bridge.deleteEverything();
       setConfirmDelete(false);
       toast("Everything deleted");
-    } catch {
-      toast("Couldn’t delete everything", "info");
+    } catch (error) {
+      toast(typeof error === "string" ? error : "Couldn’t delete everything", "info");
     } finally {
       setBusy(false);
     }
@@ -210,8 +210,7 @@ export function PrivacyView() {
             textAlign: "center",
           }}
         >
-          Audio and text stay in memory. The only thing that leaves is a
-          keystroke.
+          Speech is processed on this PC. Transcripts are saved locally in History.
         </p>
       </div>
 
@@ -333,8 +332,8 @@ export function PrivacyView() {
         }}
       >
         Delete everything removes your history, vocabulary, snippets, app
-        overrides, profile edits and settings. Downloaded models stay on disk,
-        so you won’t need to fetch them again.
+        overrides and profile edits. It resets settings except your launch-at-login
+        preference. Downloaded models stay on disk.
       </p>
 
       <p

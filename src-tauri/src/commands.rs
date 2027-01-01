@@ -7,7 +7,7 @@ use aethr_core::settings::Settings;
 use serde_json::Value;
 use tauri::{Emitter, Manager, State};
 
-use crate::state::{AppState, MicDevice, Shared, Snippet, Term};
+use crate::state::{persist, AppState, MicDevice, Shared, Snippet, Term};
 
 fn lock<'a>(state: &'a State<'_, Shared>) -> Result<MutexGuard<'a, AppState>, String> {
     state.lock().map_err(|_| "state poisoned".to_string())
@@ -42,8 +42,8 @@ pub fn save_settings(
 ) -> Result<Settings, String> {
     // Build the candidate first, then validate it, then persist. Nothing
     // invalid ever reaches disk or the hotkey layer.
-    let next = {
-        let s = lock(&state)?;
+    let (next, launch_changed) = {
+        let mut s = lock(&state)?;
         let mut value = serde_json::to_value(&s.settings).map_err(|e| e.to_string())?;
         merge(&mut value, patch);
         let mut next = serde_json::from_value::<Settings>(value).map_err(|e| e.to_string())?;
@@ -51,23 +51,14 @@ pub fn save_settings(
         // persisted document honest even if an older caller sends other values.
         next.mode = aethr_core::settings::TriggerMode::PushToTalk;
         next.ptt_key = "CapsLock".into();
-        next
-    };
-
-    next.validate().map_err(|e| e.to_string())?;
-
-    let launch_changed = {
-        let mut s = lock(&state)?;
+        next.validate().map_err(|e| e.to_string())?;
         let launch_changed = s.settings.launch_at_login != next.launch_at_login;
         let retention_changed = s.settings.retention_days.days() != next.retention_days.days();
-        s.settings = next.clone();
-        s.save_settings();
+        persist::replace("settings.json", &mut s.settings, next.clone())?;
         if retention_changed {
-            let days = next.retention_days.days();
-            aethr_core::history::prune(&mut s.dictations, crate::state::now_ms(), days);
-            s.save_history();
+            s.prune_history()?;
         }
-        launch_changed
+        (next, launch_changed)
     };
 
     // Outside the lock: the registry write must never block the UI.
@@ -102,12 +93,13 @@ pub fn update_profile(
 ) -> Result<Vec<Profile>, String> {
     let pid: ProfileId = serde_json::from_value(Value::String(id)).map_err(|e| e.to_string())?;
     let mut s = lock(&state)?;
-    if let Some(p) = s.profiles.iter_mut().find(|p| p.id == pid) {
+    let mut profiles = s.profiles.clone();
+    if let Some(p) = profiles.iter_mut().find(|p| p.id == pid) {
         let mut value = serde_json::to_value(&*p).map_err(|e| e.to_string())?;
         merge(&mut value, patch);
         *p = serde_json::from_value(value).map_err(|e| e.to_string())?;
     }
-    s.save_profiles();
+    persist::replace("profiles.json", &mut s.profiles, profiles)?;
     Ok(s.profiles.clone())
 }
 
@@ -119,33 +111,28 @@ pub fn update_profile(
 pub fn list_dictations(
     state: State<'_, Shared>,
 ) -> Result<Vec<aethr_core::history::Dictation>, String> {
-    Ok(lock(&state)?.dictations.clone())
+    let mut s = lock(&state)?;
+    s.prune_history()?;
+    Ok(s.dictations.clone())
 }
 
 #[tauri::command]
 pub fn delete_dictation(state: State<'_, Shared>, id: String) -> Result<(), String> {
-    let mut s = lock(&state)?;
-    s.dictations.retain(|d| d.id != id);
-    s.save_history();
-    Ok(())
+    lock(&state)?.edit_history(|rows| rows.retain(|d| d.id != id))
 }
 
 #[tauri::command]
 pub fn pin_dictation(state: State<'_, Shared>, id: String, pinned: bool) -> Result<(), String> {
-    let mut s = lock(&state)?;
-    if let Some(d) = s.dictations.iter_mut().find(|d| d.id == id) {
-        d.pinned = pinned;
-    }
-    s.save_history();
-    Ok(())
+    lock(&state)?.edit_history(|rows| {
+        if let Some(d) = rows.iter_mut().find(|d| d.id == id) {
+            d.pinned = pinned;
+        }
+    })
 }
 
 #[tauri::command]
 pub fn clear_history(state: State<'_, Shared>) -> Result<(), String> {
-    let mut s = lock(&state)?;
-    s.dictations.clear();
-    s.save_history();
-    Ok(())
+    persist::replace("history.json", &mut lock(&state)?.dictations, Vec::new())
 }
 
 /// The Privacy pane's "Delete everything": history, vocabulary, snippets,
@@ -153,31 +140,43 @@ pub fn clear_history(state: State<'_, Shared>) -> Result<(), String> {
 /// alone — they are expensive to fetch and contain nothing personal.
 #[tauri::command]
 pub fn delete_everything(app: tauri::AppHandle, state: State<'_, Shared>) -> Result<(), String> {
+    // Keep an in-flight take from restoring history just after it was cleared.
+    let recorder = app.state::<crate::pipeline::Recorder>();
+    let _idle = recorder.idle_for_reset()?;
     {
         let mut s = lock(&state)?;
-        s.dictations.clear();
-        s.terms.clear();
-        s.snippets.clear();
-        s.app_overrides.clear();
-        s.known_apps.clear();
-        // Profile tuning is user data too: restore the bundled defaults.
-        s.profiles = aethr_core::profiles::bundled();
-        s.settings = Settings::default();
-        s.save_settings();
-        s.save_history();
-        s.save_terms();
-        s.save_snippets();
-        s.save_apps();
-        s.save_profiles();
+        persist::replace("history.json", &mut s.dictations, Vec::new())?;
+        persist::replace("terms.json", &mut s.terms, Vec::new())?;
+        persist::replace("snippets.json", &mut s.snippets, Vec::new())?;
+        persist::replace(
+            "profiles.json",
+            &mut s.profiles,
+            aethr_core::profiles::bundled(),
+        )?;
+        s.replace_apps(Default::default(), Default::default())?;
+        // Preserve the user's choice about starting at login. A reset should
+        // never opt someone into automatic startup.
+        let settings = Settings {
+            launch_at_login: s.settings.launch_at_login,
+            ..Settings::default()
+        };
+        persist::replace("settings.json", &mut s.settings, settings)?;
     }
 
-    // Remove what the JSON reset above cannot: recogniser/cleaner overrides,
-    // the launch-failure note, and the marker that keeps the bar hidden.
-    // `models/` is intentionally untouched.
-    let data_dir = crate::state::persist::data_dir();
-    for name in ["overlay-hidden", "asr.json", "clean.json", "startup-error.txt"] {
-        let _ = std::fs::remove_file(data_dir.join(name));
+    let data_dir = persist::data_dir();
+    for name in [
+        "overlay-hidden",
+        "asr.json",
+        "clean.json",
+        "startup-error.txt",
+    ] {
+        match std::fs::remove_file(data_dir.join(name)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("Could not remove {name}: {e}")),
+        }
     }
+    recorder.reset_engines(&app)?;
     app.state::<crate::OverlayVisibility>()
         .0
         .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -193,7 +192,8 @@ pub fn delete_everything(app: tauri::AppHandle, state: State<'_, Shared>) -> Res
 
 #[tauri::command]
 pub fn export_history(state: State<'_, Shared>) -> Result<String, String> {
-    let s = lock(&state)?;
+    let mut s = lock(&state)?;
+    s.prune_history()?;
     serde_json::to_string_pretty(&s.dictations).map_err(|e| e.to_string())
 }
 
@@ -226,8 +226,9 @@ pub fn add_term(
             uses: 0,
             learned: false,
         };
-        s.terms.insert(0, next);
-        s.save_terms();
+        let mut terms = s.terms.clone();
+        terms.insert(0, next);
+        persist::replace("terms.json", &mut s.terms, terms)?;
         s.terms.clone()
     };
     // The recogniser carries the vocabulary as a prompt; rebuild it.
@@ -243,8 +244,9 @@ pub fn remove_term(
 ) -> Result<Vec<Term>, String> {
     let terms = {
         let mut s = lock(&state)?;
-        s.terms.retain(|t| t.id != id);
-        s.save_terms();
+        let mut terms = s.terms.clone();
+        terms.retain(|t| t.id != id);
+        persist::replace("terms.json", &mut s.terms, terms)?;
         s.terms.clone()
     };
     reload_engine(&app);
@@ -271,7 +273,8 @@ pub fn add_snippet(
     if trigger.is_empty() || expansion.trim().is_empty() {
         return Ok(s.snippets.clone());
     }
-    s.snippets.insert(
+    let mut snippets = s.snippets.clone();
+    snippets.insert(
         0,
         Snippet {
             id: format!("s-{}", now_id()),
@@ -280,15 +283,16 @@ pub fn add_snippet(
             uses: 0,
         },
     );
-    s.save_snippets();
+    persist::replace("snippets.json", &mut s.snippets, snippets)?;
     Ok(s.snippets.clone())
 }
 
 #[tauri::command]
 pub fn remove_snippet(state: State<'_, Shared>, id: String) -> Result<Vec<Snippet>, String> {
     let mut s = lock(&state)?;
-    s.snippets.retain(|x| x.id != id);
-    s.save_snippets();
+    let mut snippets = s.snippets.clone();
+    snippets.retain(|x| x.id != id);
+    persist::replace("snippets.json", &mut s.snippets, snippets)?;
     Ok(s.snippets.clone())
 }
 
@@ -298,7 +302,8 @@ pub fn remove_snippet(state: State<'_, Shared>, id: String) -> Result<Vec<Snippe
 
 #[tauri::command]
 pub fn get_stats(state: State<'_, Shared>) -> Result<crate::state::Stats, String> {
-    let s = lock(&state)?;
+    let mut s = lock(&state)?;
+    s.prune_history()?;
     Ok(crate::state::compute_stats(&s.dictations, now_ms()))
 }
 
@@ -444,10 +449,7 @@ pub fn preview_output(
 /// reactivate the app behind it, and only then inject. Without that the text
 /// would land inside Aethr's own webview.
 #[tauri::command]
-pub async fn paste_dictation(
-    app: tauri::AppHandle,
-    id: Option<String>,
-) -> Result<(), String> {
+pub async fn paste_dictation(app: tauri::AppHandle, id: Option<String>) -> Result<(), String> {
     use tauri::Manager;
 
     if let Some(win) = app.get_webview_window("settings") {
@@ -460,8 +462,7 @@ pub async fn paste_dictation(
 
     tauri::async_runtime::spawn_blocking(move || {
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(600);
-        while crate::platform::context::foreground_is_self()
-            && std::time::Instant::now() < deadline
+        while crate::platform::context::foreground_is_self() && std::time::Instant::now() < deadline
         {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
@@ -729,7 +730,7 @@ pub fn known_apps(state: State<'_, Shared>) -> Result<Vec<KnownApp>, String> {
             overridden: s.app_overrides.contains_key(exe),
         })
         .collect();
-    rows.sort_by(|a, b| b.last_seen.cmp(&a.last_seen));
+    rows.sort_by_key(|row| std::cmp::Reverse(row.last_seen));
     Ok(rows)
 }
 
@@ -741,18 +742,19 @@ pub fn set_app_override(
 ) -> Result<(), String> {
     let key = crate::state::basename(&exe);
     let mut s = lock(&state)?;
+    let mut overrides = s.app_overrides.clone();
     match profile {
         Some(p) => {
             let id: aethr_core::profiles::ProfileId =
                 serde_json::from_value(Value::String(p)).map_err(|e| e.to_string())?;
-            s.app_overrides.insert(key, id);
+            overrides.insert(key, id);
         }
         None => {
-            s.app_overrides.remove(&key);
+            overrides.remove(&key);
         }
     }
-    s.save_apps();
-    Ok(())
+    let known = s.known_apps.clone();
+    s.replace_apps(overrides, known)
 }
 
 /// Clear every per-app override in one go. Known apps stay, so the Apps pane
@@ -760,14 +762,15 @@ pub fn set_app_override(
 #[tauri::command]
 pub fn clear_app_overrides(state: State<'_, Shared>) -> Result<(), String> {
     let mut s = lock(&state)?;
-    s.app_overrides.clear();
-    s.save_apps();
-    Ok(())
+    let known = s.known_apps.clone();
+    s.replace_apps(Default::default(), known)
 }
 
 #[tauri::command]
 pub fn data_dir_path() -> String {
-    crate::state::persist::data_dir().to_string_lossy().to_string()
+    crate::state::persist::data_dir()
+        .to_string_lossy()
+        .to_string()
 }
 
 /* ------------------------------------------------------------------ */
@@ -824,19 +827,18 @@ pub fn set_overlay_phase(app: tauri::AppHandle, phase: String) -> Result<(), Str
 #[tauri::command]
 pub fn set_overlay_visible(app: tauri::AppHandle, visible: bool) -> Result<(), String> {
     use tauri::Manager;
-    app.state::<crate::OverlayVisibility>()
-        .0
-        .store(visible, std::sync::atomic::Ordering::SeqCst);
     if visible {
         crate::reveal_overlay(&app, "idle");
         let _ = app.emit("aethr://overlay-shown", ());
-    } else if let Some(win) = app.get_webview_window("overlay") {
-        let marker = crate::state::persist::data_dir().join("overlay-hidden");
-        let _ = std::fs::write(marker, b"1");
-        let _ = win.hide();
     } else {
-        let marker = crate::state::persist::data_dir().join("overlay-hidden");
-        let _ = std::fs::write(marker, b"1");
+        let marker = persist::data_dir().join("overlay-hidden");
+        std::fs::write(marker, b"1").map_err(|e| e.to_string())?;
+        app.state::<crate::OverlayVisibility>()
+            .0
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        if let Some(win) = app.get_webview_window("overlay") {
+            win.hide().map_err(|e| e.to_string())?;
+        }
     }
     Ok(())
 }
@@ -845,14 +847,15 @@ pub fn set_overlay_visible(app: tauri::AppHandle, visible: bool) -> Result<(), S
 #[tauri::command]
 pub fn complete_onboarding(app: tauri::AppHandle) -> Result<(), String> {
     let marker = crate::state::persist::data_dir().join("onboarded");
-    let _ = std::fs::write(marker, b"1");
+    std::fs::write(marker, b"1").map_err(|e| e.to_string())?;
 
-    if let Some(win) = app.get_webview_window("settings") {
-        let _ = win.show();
-        let _ = win.set_focus();
-    }
-    if let Some(win) = app.get_webview_window("onboarding") {
-        let _ = win.close();
+    let win = app
+        .get_webview_window("settings")
+        .ok_or("Settings unavailable")?;
+    win.show().map_err(|e| e.to_string())?;
+    let _ = win.set_focus();
+    if let Some(welcome) = app.get_webview_window("onboarding") {
+        welcome.close().map_err(|e| e.to_string())?;
     }
     Ok(())
 }

@@ -18,7 +18,7 @@ fn main() {
     }
 
     let wanted = std::env::args().nth(1);
-    let mut capture = match &wanted {
+    let capture = match &wanted {
         Some(id) => aethr_audio::Capture::with_device(id),
         None => aethr_audio::Capture::new(),
     }

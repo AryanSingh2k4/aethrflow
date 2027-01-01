@@ -473,10 +473,7 @@ mod tests {
             "\"paste\""
         );
         assert_eq!(serde_json::to_string(&Theme::Paper).unwrap(), "\"paper\"");
-        assert_eq!(
-            serde_json::to_string(&Theme::System).unwrap(),
-            "\"system\""
-        );
+        assert_eq!(serde_json::to_string(&Theme::System).unwrap(), "\"system\"");
         assert_eq!(serde_json::to_string(&Edition::Beta).unwrap(), "\"beta\"");
         assert_eq!(serde_json::to_string(&HotkeyMod::Win).unwrap(), "\"win\"");
     }
@@ -491,10 +488,8 @@ mod tests {
     #[test]
     fn legacy_toggle_file_still_deserialises() {
         // Settings files written by older builds must keep loading.
-        let legacy: Settings = serde_json::from_str(
-            &DEFAULTS_JSON.replace("\"push-to-talk\"", "\"toggle\""),
-        )
-        .unwrap();
+        let legacy: Settings =
+            serde_json::from_str(&DEFAULTS_JSON.replace("\"push-to-talk\"", "\"toggle\"")).unwrap();
         assert_eq!(legacy.mode, TriggerMode::Toggle);
     }
 }

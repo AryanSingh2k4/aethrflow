@@ -800,7 +800,7 @@ mod tests {
     #[test]
     fn sidecar_name_comes_from_the_executable() {
         let cleaner = SidecarCleaner::new(
-            PathBuf::from(r"C:\Aethr\llama-cli.exe"),
+            PathBuf::from("Aethr").join("llama-cli.exe"),
             PathBuf::from("model.gguf"),
             Vec::new(),
         );

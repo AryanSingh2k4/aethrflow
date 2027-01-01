@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { ArrowDown, Keycap, Tick } from "./Icons";
 
 type Tok = { raw: string; kind: "plain" | "filler" | "stutter" | "retract" | "change" };
@@ -242,18 +242,26 @@ function renderPanel(act: number, sub: number) {
   return <PanelLand sub={sub} />;
 }
 
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+
+function subscribeMotion(listener: () => void) {
+  const media = window.matchMedia(REDUCED_MOTION);
+  media.addEventListener("change", listener);
+  return () => media.removeEventListener("change", listener);
+}
+
 export default function ScrollStory() {
   const [progress, setProgress] = useState(0);
-  const [isStatic, setIsStatic] = useState(false);
+  const isStatic = useSyncExternalStore(
+    subscribeMotion,
+    () => window.matchMedia(REDUCED_MOTION).matches,
+    () => false,
+  );
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const stickyRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    if (mq?.matches) {
-      setIsStatic(true);
-      return;
-    }
+    if (isStatic) return;
 
     let raf = 0;
     const update = () => {
@@ -270,7 +278,7 @@ export default function ScrollStory() {
     const onScroll = () => {
       if (!raf) raf = requestAnimationFrame(update);
     };
-    update();
+    onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll);
     return () => {
@@ -278,7 +286,7 @@ export default function ScrollStory() {
       window.removeEventListener("resize", onScroll);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, []);
+  }, [isStatic]);
 
   const goTo = useCallback((idx: number) => {
     const wrap = wrapRef.current;

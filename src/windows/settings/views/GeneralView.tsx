@@ -215,27 +215,14 @@ export function GeneralView() {
   // The topbar theme toggle saves settings too; keep this pane's selector in
   // step with whatever was just persisted.
   React.useEffect(() => {
-    if (!bridge.isTauri) return;
     let alive = true;
     let off: (() => void) | undefined;
-    void import("@tauri-apps/api/event")
-      .then(({ listen }) =>
-        listen("aethr://settings-changed", () => {
-          bridge
-            .getSettings()
-            .then((s) => {
-              if (!alive) return;
-              setThemeChoice(
-                s.theme === "ink"
-                  ? "dark"
-                  : s.theme === "paper"
-                    ? "light"
-                    : "system"
-              );
-            })
-            .catch(() => {});
-        })
-      )
+    void bridge.onSettingsChanged(() => {
+      void bridge.getSettings().then((s) => {
+        if (!alive) return;
+        setThemeChoice(s.theme === "ink" ? "dark" : s.theme === "paper" ? "light" : "system");
+      }).catch(() => {});
+    })
       .then((unlisten) => {
         if (alive) off = unlisten;
         else unlisten();
@@ -257,7 +244,12 @@ export function GeneralView() {
     setSettings((prev) => (prev ? { ...prev, ...patch } : prev));
     void bridge.saveSettings(patch).catch(() => {
       toast("Couldn't save that change.", "info");
-      void bridge.getSettings().then(setSettings).catch(() => {});
+      void bridge.getSettings().then((s) => {
+        setSettings(s);
+        setMicId(s.micId || (mics.find((d) => d.isDefault) ?? mics[0])?.id || "");
+        setThemeChoice(s.theme === "ink" ? "dark" : s.theme === "paper" ? "light" : "system");
+        void bridge.setTheme(s.theme);
+      }).catch(() => {});
     });
   };
 
@@ -410,7 +402,7 @@ export function GeneralView() {
                   aria-pressed={selected}
                   onClick={() => {
                     setMicId(device.id);
-                    void bridge.saveSettings({ micId: device.id }).catch(() => {});
+                    update({ micId: device.id });
                   }}
                   style={{
                     width: "100%",
@@ -549,7 +541,7 @@ export function GeneralView() {
 
         <SettingRow
           title="Keep history for"
-          desc="Older dictations are deleted automatically."
+          desc="Older unpinned dictations are deleted automatically."
         >
           <RetentionSelect
             value={settings.retentionDays}

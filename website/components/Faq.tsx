@@ -33,8 +33,8 @@ const FAQS = [
     a: "No account, no card and no word cap. Aethr Flow is free during the 0.x beta. When 1.0 ships it becomes a one-time purchase: the planned personal licence is $39, and beta users keep a 50% lifetime discount. Teams and air-gapped fleets get per-seat and site licences. There is no subscription.",
   },
   {
-    q: "Why does Windows warn when I install it?",
-    a: "The beta installer is not code-signed yet, so SmartScreen shows its usual “unknown publisher” warning. That is expected for now; signing is planned before the paid launch. There is also no auto-update in beta. The model downloader is the only thing that touches the network.",
+    q: "How do I install the Windows beta?",
+    a: "The beta is available as source on GitHub. Follow Windows setup for the tools and commands to build your own installer. Local builds are unsigned, so Windows may show an unknown publisher warning. Updates are manual during beta.",
   },
   {
     q: "What isn’t ready yet?",

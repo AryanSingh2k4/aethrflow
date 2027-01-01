@@ -385,6 +385,7 @@ impl Drop for TempGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
     use std::collections::HashSet;
     use std::sync::{Mutex, MutexGuard};
 

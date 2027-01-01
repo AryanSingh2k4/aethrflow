@@ -4,7 +4,6 @@ import type {
   Profile,
   Settings,
   Snippet,
-  Stats,
   Term,
 } from "./types";
 
@@ -247,13 +246,3 @@ export const MOCK_MICS: MicDevice[] = [
   { id: "m-2", name: "Shure MV7", isDefault: false },
   { id: "m-3", name: "Headset Earphone (Jabra)", isDefault: false },
 ];
-
-export const MOCK_STATS: Stats = {
-  wordsToday: 1840,
-  wordsWeek: 11420,
-  timeSavedMin: 412,
-  streakDays: 12,
-  avgLatencyMs: 640,
-  correctionsFixed: 96,
-  acceptanceRate: 0.972,
-};

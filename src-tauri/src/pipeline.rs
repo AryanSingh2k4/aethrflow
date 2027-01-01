@@ -7,8 +7,8 @@
 //! `aethr_rules::clean` behind `aethr_diffguard::guard`.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use aethr_asr::{Engine, MockAsr, SidecarAsr, Transcript};
@@ -124,6 +124,30 @@ impl Recorder {
 
     pub fn shared(&self) -> Arc<Mutex<Pipeline>> {
         self.inner.clone()
+    }
+
+    pub fn idle_for_reset(&self) -> Result<std::sync::MutexGuard<'_, ()>, String> {
+        let idle = self
+            .lifecycle
+            .try_lock()
+            .map_err(|_| "Finish dictating before resetting.")?;
+        if self
+            .inner
+            .lock()
+            .map_err(|_| "Recorder unavailable")?
+            .is_recording()
+        {
+            return Err("Finish dictating before resetting.".into());
+        }
+        Ok(idle)
+    }
+
+    pub fn reset_engines(&self, app: &AppHandle) -> Result<(), String> {
+        let engine = build_engine_for(app);
+        let mut pipeline = self.inner.lock().map_err(|_| "Recorder unavailable")?;
+        pipeline.set_engine(engine);
+        pipeline.cleaner = build_cleaner();
+        Ok(())
     }
 
     /// Replace the recogniser without restarting the app.
@@ -252,7 +276,7 @@ impl Pipeline {
         profiles: &[Profile],
     ) -> Result<Outcome, String> {
         self.stop_level();
-        let started = self.started_at.take().ok_or("not recording")?;
+        self.started_at.take().ok_or("not recording")?;
         let cap = self.capture.as_mut().ok_or("no capture device")?;
         // Keep capturing for a moment after key-up so the last syllable is not
         // clipped by the release or the device buffer (Hex's release tail).
@@ -321,7 +345,7 @@ impl Pipeline {
             &profile_name,
         );
 
-        let duration_ms = started.elapsed().as_millis() as u32;
+        let duration_ms = rec.duration_ms;
         let words = tier1.text.split_whitespace().count() as u32;
 
         let _ = settings;
@@ -370,50 +394,7 @@ impl Pipeline {
 /* Snippets                                                            */
 /* ------------------------------------------------------------------ */
 
-/// Replace spoken triggers with their expansion, longest trigger first so a
-/// short trigger can never eat a longer one that contains it.
-///
-/// Matching is case-insensitive and phrase-based. Non-ASCII text where
-/// lowercasing changes length is passed through untouched rather than risking
-/// a bad splice.
-pub fn expand_snippets(text: &str, snippets: &[(String, String)]) -> String {
-    let mut ordered: Vec<&(String, String)> = snippets
-        .iter()
-        .filter(|(trigger, expansion)| !trigger.trim().is_empty() && !expansion.is_empty())
-        .collect();
-    ordered.sort_by_key(|(trigger, _)| std::cmp::Reverse(trigger.chars().count()));
-
-    let mut out = text.to_string();
-    for (trigger, expansion) in ordered {
-        out = replace_ci(&out, trigger.trim(), expansion);
-    }
-    out
-}
-
-fn replace_ci(haystack: &str, needle: &str, replacement: &str) -> String {
-    if needle.is_empty() {
-        return haystack.to_string();
-    }
-    let lower_hay = haystack.to_lowercase();
-    let lower_needle = needle.to_lowercase();
-
-    // Lowercasing can change byte length (e.g. Turkish İ); refuse rather than
-    // splice at the wrong offset.
-    if lower_hay.len() != haystack.len() || lower_needle.len() != needle.len() {
-        return haystack.to_string();
-    }
-
-    let mut out = String::with_capacity(haystack.len());
-    let mut cursor = 0usize;
-    while let Some(found) = lower_hay[cursor..].find(&lower_needle) {
-        let start = cursor + found;
-        out.push_str(&haystack[cursor..start]);
-        out.push_str(replacement);
-        cursor = start + needle.len();
-    }
-    out.push_str(&haystack[cursor..]);
-    out
-}
+pub use aethr_core::snippets::expand_snippets;
 
 /* ------------------------------------------------------------------ */
 /* Engine selection                                                    */
@@ -507,11 +488,11 @@ fn whisper_available() -> Option<(PathBuf, PathBuf)> {
                 .file_name()
                 .map(|n| n.to_string_lossy().to_lowercase())
                 .unwrap_or_default();
-            name.starts_with("ggml-") && name.ends_with(".bin")
+            name.starts_with("ggml-") && name.ends_with(".bin") && path.is_file()
         })
         .collect();
 
-    fn rank(path: &PathBuf) -> u8 {
+    fn rank(path: &std::path::Path) -> u8 {
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().to_lowercase())
@@ -534,7 +515,7 @@ fn whisper_available() -> Option<(PathBuf, PathBuf)> {
         }
     }
 
-    models.sort_by_key(rank);
+    models.sort_by_key(|path| rank(path));
     Some((exe, models.into_iter().next()?))
 }
 
@@ -608,7 +589,13 @@ pub fn build_engine(cfg: &AsrConfig, terms: &[String]) -> Box<dyn Engine> {
                 .args
                 .iter()
                 .map(|a| a.replace("{model}", &cfg.model))
-                .map(|a| if a == "{script}" { script_path().to_string_lossy().to_string() } else { a })
+                .map(|a| {
+                    if a == "{script}" {
+                        script_path().to_string_lossy().to_string()
+                    } else {
+                        a
+                    }
+                })
                 .collect::<Vec<_>>();
             Box::new(SidecarAsr::new(
                 PathBuf::from(&cfg.exe),
@@ -796,7 +783,6 @@ pub fn start(app: &AppHandle) -> bool {
 }
 
 pub fn stop(app: &AppHandle) -> bool {
-
     let rec = app.state::<Recorder>();
     let Ok(_lifecycle) = rec.lifecycle.try_lock() else {
         return false;
@@ -851,13 +837,14 @@ pub fn stop(app: &AppHandle) -> bool {
         let snippets = snippets.clone();
         let profiles = profiles.clone();
         move || {
-            let mut guard = recorder.lock().map_err(|_| "recorder poisoned".to_string())?;
+            let mut guard = recorder
+                .lock()
+                .map_err(|_| "recorder poisoned".to_string())?;
             guard.finish(&settings, &terms, &snippets, &profiles)
         }
     })
     .join()
     .unwrap_or_else(|_| Err("transcription thread failed".into()));
-
 
     match result {
         Ok(mut outcome) => {
@@ -897,23 +884,23 @@ pub fn stop(app: &AppHandle) -> bool {
                 aethr_core::settings::InjectionMode::Paste => "paste",
                 _ => "type",
             };
-            let injection_error =
-                match crate::platform::inject::inject(&outcome.final_text, mode) {
-                    Ok(()) => {
-                        outcome.injected = true;
-                        if settings.sound {
-                            crate::platform::feedback::cue(false);
-                        }
-                        None
+            let injection_error = match crate::platform::inject::inject(&outcome.final_text, mode) {
+                Ok(()) => {
+                    outcome.injected = true;
+                    if settings.sound {
+                        crate::platform::feedback::cue(false);
                     }
-                    Err(err) => Some(err),
-                };
+                    None
+                }
+                Err(err) => Some(err),
+            };
 
             // Persist before deciding how to report an injection failure. A
             // finished transcript must survive a window that refuses input.
-            if let Ok(mut state) = app.state::<Shared>().lock() {
+            let saved = if let Ok(mut state) = app.state::<Shared>().lock() {
                 let dictation = aethr_core::history::Dictation {
-                    id: format!("d-{}", now_id()),                    at: now_ms(),
+                    id: format!("d-{}", now_id()),
+                    at: now_ms(),
                     raw: outcome.raw.clone(),
                     final_text: outcome.final_text.clone(),
                     app: outcome.app.clone(),
@@ -924,28 +911,32 @@ pub fn stop(app: &AppHandle) -> bool {
                     engine: Some(outcome.engine.clone()),
                     pinned: false,
                 };
-                state.dictations.insert(0, dictation);
-                if state.dictations.len() > 500 {
-                    // Keep the newest 500, but never drop a pinned take.
-                    let mut seen = 0usize;
-                    state.dictations.retain(|d| {
-                        seen += 1;
-                        d.pinned || seen <= 500
-                    });
-                }
                 state.remember_app(&outcome.app, now_ms());
-                state.save_history();
-                state.save_apps();
+                let saved = state.record(dictation).is_ok();
+                if let Err(reason) = state.save_apps() {
+                    let _ = app.emit("aethr://storage-error", reason);
+                }
+                saved
+            } else {
+                false
+            };
+            let _ = app.emit("aethr://history-changed", ());
+            if !saved {
+                let _ = app.emit(
+                    "aethr://storage-error",
+                    "Couldn’t save the dictation to disk.",
+                );
             }
 
             if let Some(err) = injection_error {
-                // Never lose the text: put it on the clipboard as well, and the
-                // history row above is already on disk.
                 let copied = crate::platform::inject::copy_text(&outcome.final_text).is_ok();
-                let message = if copied {
-                    format!("{err} The text is on your clipboard and in History.")
-                } else {
-                    format!("{err} The text is saved in History.")
+                let message = match (saved, copied) {
+                    (true, true) => format!("{err} The text is on your clipboard and in History."),
+                    (true, false) => format!("{err} The text is saved in History."),
+                    (false, true) => {
+                        format!("{err} Copied to clipboard. History could not be saved.")
+                    }
+                    (false, false) => format!("{err} Could not copy or save this take to disk."),
                 };
                 overlay(
                     app,
@@ -1086,27 +1077,29 @@ pub fn paste_dictation(app: &AppHandle, id: Option<&str>) -> Result<(), String> 
         return Ok(());
     }
 
-    let report_error = |message: String, profile: ProfileId, app_name: &str| -> Result<(), String> {
-        show_bar(app, "error");
-        overlay(
-            app,
-            OverlayEvent {
-                phase: "error",
-                profile: Some(profile),
-                app: Some(app_name),
-                text: None,
-                fixes: None,
-                latency_ms: None,
-                message: Some(&message),
-                elevated: None,
-            },
-        );
-        Err(message)
-    };
+    let report_error =
+        |message: String, profile: ProfileId, app_name: &str| -> Result<(), String> {
+            show_bar(app, "error");
+            overlay(
+                app,
+                OverlayEvent {
+                    phase: "error",
+                    profile: Some(profile),
+                    app: Some(app_name),
+                    text: None,
+                    fixes: None,
+                    latency_ms: None,
+                    message: Some(&message),
+                    elevated: None,
+                },
+            );
+            Err(message)
+        };
 
     let (text, profile, app_name) = {
         let state = app.state::<Shared>();
-        let guard = state.lock().map_err(|_| "state unavailable".to_string())?;
+        let mut guard = state.lock().map_err(|_| "state unavailable".to_string())?;
+        guard.prune_history()?;
         let row = match id {
             Some(id) => guard.dictations.iter().find(|d| d.id == id),
             // Skip empty takes so a burst of silence never hides the last
@@ -1118,11 +1111,9 @@ pub fn paste_dictation(app: &AppHandle, id: Option<&str>) -> Result<(), String> 
                 .max_by_key(|d| d.at),
         };
         match row {
-            Some(d) if !d.final_text.trim().is_empty() => (
-                d.final_text.clone(),
-                d.profile,
-                d.app.clone(),
-            ),
+            Some(d) if !d.final_text.trim().is_empty() => {
+                (d.final_text.clone(), d.profile, d.app.clone())
+            }
             Some(_) => {
                 return report_error(
                     "That dictation is empty — nothing to paste.".to_string(),

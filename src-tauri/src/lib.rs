@@ -11,8 +11,8 @@ mod platform;
 mod state;
 mod trigger;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use tauri::{
     menu::{Menu, MenuItem},
@@ -83,9 +83,7 @@ pub fn apply_hotkeys(app: &tauri::AppHandle) {
 }
 
 pub fn run() {
-    let overlay_visible = !state::persist::data_dir()
-        .join("overlay-hidden")
-        .exists();
+    let overlay_visible = !state::persist::data_dir().join("overlay-hidden").exists();
     tauri::Builder::default()
         // One process only. A second launch focuses the existing window
         // instead of registering a duplicate tray icon and hotkey.
@@ -165,10 +163,7 @@ pub fn run() {
                 .map(|s| s.settings.launch_at_login)
                 .unwrap_or(false);
             if let Err(err) = crate::platform::startup::set_enabled(launch) {
-                let _ = std::fs::write(
-                    state::persist::data_dir().join("startup-error.txt"),
-                    err,
-                );
+                let _ = std::fs::write(state::persist::data_dir().join("startup-error.txt"), err);
             }
 
             // The bar floats over other people's windows. It must never take a
@@ -281,11 +276,7 @@ fn overlay_interactive(phase: &str) -> bool {
     matches!(phase, "recording" | "listening" | "error" | "blocked")
 }
 
-fn overlay_position(
-    work: platform::context::WorkArea,
-    size: (u32, u32),
-    scale: f64,
-) -> (i32, i32) {
+fn overlay_position(work: platform::context::WorkArea, size: (u32, u32), scale: f64) -> (i32, i32) {
     let gap = (12.0 * scale).round() as i64;
     let left = work.left as i64;
     let top = work.top as i64;
@@ -316,18 +307,8 @@ mod overlay_placement_tests {
         for phase in ["recording", "listening", "error", "blocked"] {
             assert!(overlay_interactive(phase), "{phase} should be clickable");
         }
-        for phase in [
-            "idle",
-            "transcribing",
-            "formatting",
-            "cleaning",
-            "done",
-            "",
-        ] {
-            assert!(
-                !overlay_interactive(phase),
-                "{phase} must be click-through"
-            );
+        for phase in ["idle", "transcribing", "formatting", "cleaning", "done", ""] {
+            assert!(!overlay_interactive(phase), "{phase} must be click-through");
         }
     }
 
@@ -351,10 +332,42 @@ mod overlay_placement_tests {
     fn centers_inside_work_area_regardless_of_docked_taskbar_edge() {
         // Windows rcWork has already removed a taskbar docked to each edge.
         let cases = [
-            (WorkArea { left: 0, top: 0, right: 1920, bottom: 1040 }, (835, 992)),
-            (WorkArea { left: 0, top: 40, right: 1920, bottom: 1080 }, (835, 1032)),
-            (WorkArea { left: 80, top: 0, right: 1920, bottom: 1080 }, (875, 1032)),
-            (WorkArea { left: 0, top: 0, right: 1840, bottom: 1080 }, (795, 1032)),
+            (
+                WorkArea {
+                    left: 0,
+                    top: 0,
+                    right: 1920,
+                    bottom: 1040,
+                },
+                (835, 992),
+            ),
+            (
+                WorkArea {
+                    left: 0,
+                    top: 40,
+                    right: 1920,
+                    bottom: 1080,
+                },
+                (835, 1032),
+            ),
+            (
+                WorkArea {
+                    left: 80,
+                    top: 0,
+                    right: 1920,
+                    bottom: 1080,
+                },
+                (875, 1032),
+            ),
+            (
+                WorkArea {
+                    left: 0,
+                    top: 0,
+                    right: 1840,
+                    bottom: 1080,
+                },
+                (795, 1032),
+            ),
         ];
         for (work, expected) in cases {
             let position = overlay_position(work, (250, 36), 1.0);

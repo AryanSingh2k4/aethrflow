@@ -43,7 +43,6 @@ impl Trigger {
     }
 
     pub fn down(&mut self, app: &AppHandle, now: Instant) {
-
         // A tap while hands-free ends it.
         if self.hands_free {
             self.hands_free = false;
@@ -120,7 +119,10 @@ mod tests {
     fn taps_pair_only_inside_double_tap_window() {
         let first = Instant::now();
         assert!(taps_pair(first, first + DOUBLE_TAP));
-        assert!(!taps_pair(first, first + DOUBLE_TAP + Duration::from_millis(1)));
+        assert!(!taps_pair(
+            first,
+            first + DOUBLE_TAP + Duration::from_millis(1)
+        ));
         assert!(!taps_pair(first + Duration::from_millis(1), first));
     }
 

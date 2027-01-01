@@ -22,15 +22,7 @@ pub fn set_enabled(enabled: bool) -> Result<(), String> {
         let quoted = format!("\"{}\"", exe.display());
         let status = std::process::Command::new("reg")
             .args([
-                "add",
-                RUN_KEY,
-                "/v",
-                VALUE_NAME,
-                "/t",
-                "REG_SZ",
-                "/d",
-                &quoted,
-                "/f",
+                "add", RUN_KEY, "/v", VALUE_NAME, "/t", "REG_SZ", "/d", &quoted, "/f",
             ])
             .creation_flags(CREATE_NO_WINDOW)
             .status()

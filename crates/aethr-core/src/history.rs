@@ -367,6 +367,73 @@ pub fn prune(dictations: &mut Vec<Dictation>, now_ms: i64, retention_days: u16) 
     dictations.retain(|d| d.pinned || d.at >= cutoff);
 }
 
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Stats {
+    pub words_today: u64,
+    pub words_week: u64,
+    pub time_saved_min: u64,
+    pub streak_days: u32,
+    pub avg_latency_ms: u32,
+    pub corrections_fixed: u64,
+    pub acceptance_rate: f64,
+}
+
+const TYPING_WPM: u64 = 40;
+
+/// The caller maps each instant to its local calendar day. Offsets can change
+/// during the week, so dividing Unix timestamps by 24 hours is insufficient.
+pub fn compute_stats(
+    rows: &[Dictation],
+    now_ms: i64,
+    local_day: impl Fn(i64) -> Option<i32>,
+) -> Stats {
+    let Some(today) = local_day(now_ms) else {
+        return Stats::default();
+    };
+    let mut stats = Stats::default();
+    let mut active = std::collections::HashSet::new();
+    let mut latency = 0u64;
+    let mut count = 0u64;
+    let mut weekly_fixes = 0u64;
+    let mut speaking_ms = 0u64;
+    for row in rows.iter().filter(|row| row.at <= now_ms) {
+        let Some(day) = local_day(row.at) else {
+            continue;
+        };
+        let age = today.saturating_sub(day);
+        active.insert(age);
+        let words = u64::from(row.words());
+        let fixes = row.fixes.len() as u64;
+        if age == 0 {
+            stats.words_today += words;
+        }
+        if (0..7).contains(&age) {
+            stats.words_week += words;
+            weekly_fixes += fixes;
+            speaking_ms += u64::from(row.duration_ms);
+        }
+        latency += u64::from(row.latency_ms);
+        count += 1;
+        stats.corrections_fixed += fixes;
+    }
+
+    // A morning check-in can count a streak ending yesterday.
+    let mut age = i32::from(!active.contains(&0));
+    while active.contains(&age) {
+        stats.streak_days += 1;
+        age += 1;
+    }
+    stats.avg_latency_ms = latency.checked_div(count).unwrap_or(0) as u32;
+    let typing_ms = stats.words_week.saturating_mul(60_000) / TYPING_WPM;
+    stats.time_saved_min = typing_ms.saturating_sub(speaking_ms) / 60_000;
+    if stats.words_week > 0 {
+        stats.acceptance_rate =
+            stats.words_week.saturating_sub(weekly_fixes) as f64 / stats.words_week as f64;
+    }
+    stats
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -396,6 +463,51 @@ mod tests {
             engine: None,
             pinned: false,
         }
+    }
+
+    #[test]
+    fn stats_use_local_days_and_minutes_after_speaking_time() {
+        const DAY: i64 = 86_400_000;
+        let local_day = |ms: i64| Some(((ms + 5 * 3_600_000) / DAY) as i32);
+        let now = 10 * DAY + 20 * 3_600_000;
+        let yesterday = Dictation {
+            final_text: "word ".repeat(80),
+            duration_ms: 60_000,
+            ..dictation("last", now - 2 * 3_600_000)
+        };
+        let stats = compute_stats(
+            &[
+                dictation("old", now - 7 * DAY),
+                yesterday,
+                dictation("future", now + DAY),
+            ],
+            now,
+            local_day,
+        );
+        assert_eq!(stats.words_today, 0);
+        assert_eq!(stats.words_week, 80);
+        assert_eq!(stats.streak_days, 1);
+        assert_eq!(stats.time_saved_min, 1);
+        assert_eq!(stats.acceptance_rate, 79.0 / 80.0);
+        assert_eq!(stats.corrections_fixed, 2);
+    }
+
+    #[test]
+    fn stats_handle_slow_dictation_duplicate_days_and_empty_history() {
+        let day = |ms: i64| Some(ms as i32);
+        let rows = [
+            dictation("a", 2),
+            dictation("b", 2),
+            Dictation {
+                duration_ms: 100_000,
+                ..dictation("c", 1)
+            },
+        ];
+        let stats = compute_stats(&rows, 2, day);
+        assert_eq!(stats.time_saved_min, 0);
+        assert_eq!(stats.words_today, 4);
+        assert_eq!(stats.streak_days, 2);
+        assert_eq!(compute_stats(&[], 2, day).avg_latency_ms, 0);
     }
 
     fn temp_path(tag: &str) -> PathBuf {

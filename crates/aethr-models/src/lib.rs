@@ -831,8 +831,14 @@ mod tests {
     #[test]
     fn manifest_ids_are_unique_and_well_formed() {
         let specs = manifest();
-        assert!(specs.len() >= 4, "manifest should carry every installable part");
-        assert!(specs.iter().any(|s| s.required), "at least one part is required");
+        assert!(
+            specs.len() >= 4,
+            "manifest should carry every installable part"
+        );
+        assert!(
+            specs.iter().any(|s| s.required),
+            "at least one part is required"
+        );
 
         let mut seen = std::collections::HashSet::new();
         for spec in &specs {

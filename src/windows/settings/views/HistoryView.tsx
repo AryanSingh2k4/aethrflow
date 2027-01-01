@@ -112,14 +112,37 @@ export function HistoryView() {
         setSettings(s);
         setSelectedId((current) => current ?? sorted[0]?.id ?? null);
       })
-      .catch(() => {})
+      .catch(() => { if (alive) toast("Couldn’t load history", "info"); })
       .finally(() => {
         if (alive) setLoaded(true);
       });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [toast]);
+
+  React.useEffect(() => {
+    if (!bridge.isTauri) return;
+    let alive = true;
+    let unsubscribe: (() => void) | undefined;
+    const refresh = () => {
+      void bridge.listDictations().then((rows) => {
+        if (alive) setItems(rows.sort((a, b) => b.at - a.at));
+      }).catch(() => { if (alive) toast("Couldn’t refresh history", "info"); });
+    };
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) => listen("aethr://history-changed", refresh))
+      .then((off) => {
+        if (alive) unsubscribe = off;
+        else off();
+      });
+    window.addEventListener("focus", refresh);
+    return () => {
+      alive = false;
+      unsubscribe?.();
+      window.removeEventListener("focus", refresh);
+    };
+  }, [toast]);
 
   React.useEffect(() => {
     if (!confirmClear) return;
@@ -267,9 +290,8 @@ export function HistoryView() {
     setPendingRow(d.id);
     try {
       await bridge.pinDictation(d.id, pinned);
-      setItems((prev) =>
-        prev.map((x) => (x.id === d.id ? { ...x, pinned } : x))
-      );
+      // An expired take disappears as soon as its pin is removed.
+      setItems((await bridge.listDictations()).sort((a, b) => b.at - a.at));
       toast(pinned ? "Pinned" : "Unpinned");
     } catch {
       toast("Couldn’t update pin", "info");
@@ -635,7 +657,7 @@ export function HistoryView() {
             {settings
               ? settings.retentionDays === 0
                 ? "Kept until you delete it."
-                : `Kept for ${settings.retentionDays} days, then deleted.`
+                : `Unpinned takes are kept for ${settings.retentionDays} days.`
               : "Kept on this machine only."}
           </span>
           <button

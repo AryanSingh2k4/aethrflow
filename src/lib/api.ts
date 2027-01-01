@@ -14,7 +14,6 @@ import {
   MOCK_DICTATIONS,
   MOCK_MICS,
   MOCK_SNIPPETS,
-  MOCK_STATS,
   MOCK_TERMS,
 } from "./mock";
 
@@ -36,9 +35,17 @@ const db = {
   dictations: structuredClone(MOCK_DICTATIONS) as Dictation[],
   terms: structuredClone(MOCK_TERMS) as Term[],
   snippets: structuredClone(MOCK_SNIPPETS) as Snippet[],
-  stats: { ...MOCK_STATS } as Stats,
+  overrides: new Map<string, ProfileId>(),
+  appsCleared: false,
   mics: MOCK_MICS as MicDevice[],
 };
+
+function prunePreview() {
+  const days = db.settings.retentionDays;
+  if (!days) return;
+  const cutoff = Date.now() - days * 86_400_000;
+  db.dictations = db.dictations.filter((row) => row.pinned || row.at >= cutoff);
+}
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -51,6 +58,15 @@ export const bridge = {
   isPreview: !isTauri,
 
   /* ---- settings ---- */
+  async onSettingsChanged(callback: () => void): Promise<() => void> {
+    if (isTauri) {
+      const { listen } = await import("@tauri-apps/api/event");
+      return listen("aethr://settings-changed", callback);
+    }
+    window.addEventListener("aethr-settings-changed", callback);
+    return () => window.removeEventListener("aethr-settings-changed", callback);
+  },
+
   async getSettings(): Promise<Settings> {
     if (!isTauri) return structuredClone(db.settings);
     return invoke<Settings>("get_settings");
@@ -59,6 +75,8 @@ export const bridge = {
   async saveSettings(patch: Partial<Settings>): Promise<Settings> {
     if (!isTauri) {
       db.settings = { ...db.settings, ...patch };
+      prunePreview();
+      window.dispatchEvent(new Event("aethr-settings-changed"));
       return structuredClone(db.settings);
     }
     return invoke<Settings>("save_settings", { patch });
@@ -80,7 +98,10 @@ export const bridge = {
 
   /* ---- history ---- */
   async listDictations(): Promise<Dictation[]> {
-    if (!isTauri) return structuredClone(db.dictations);
+    if (!isTauri) {
+      prunePreview();
+      return structuredClone(db.dictations);
+    }
     const rows = await invoke<Dictation[]>("list_dictations");
     // Rust does not store `words` (it is derivable); the UI expects it.
     return rows.map((d) => ({
@@ -100,6 +121,7 @@ export const bridge = {
   async pinDictation(id: string, pinned: boolean): Promise<void> {
     if (!isTauri) {
       db.dictations = db.dictations.map((d) => (d.id === id ? { ...d, pinned } : d));
+      prunePreview();
       return;
     }
     return invoke("pin_dictation", { id, pinned });
@@ -119,6 +141,11 @@ export const bridge = {
       db.dictations = [];
       db.terms = [];
       db.snippets = [];
+      db.overrides.clear();
+      db.appsCleared = true;
+      db.profiles = structuredClone(DEFAULT_PROFILES);
+      db.settings = { ...structuredClone(DEFAULT_SETTINGS), launchAtLogin: db.settings.launchAtLogin };
+      window.dispatchEvent(new Event("aethr-settings-changed"));
       return;
     }
     return invoke("delete_everything");
@@ -210,7 +237,35 @@ export const bridge = {
 
   /* ---- stats & devices ---- */
   async getStats(): Promise<Stats> {
-    if (!isTauri) return structuredClone(db.stats);
+    if (!isTauri) {
+      prunePreview();
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const week = new Date(today);
+      week.setDate(today.getDate() - 6);
+      const rows = db.dictations;
+      const recent = rows.filter((row) => row.at >= week.getTime());
+      const wordsWeek = recent.reduce((n, row) => n + row.words, 0);
+      const speakingMs = recent.reduce((n, row) => n + row.durationMs, 0);
+      const fixes = recent.reduce((n, row) => n + row.fixes.length, 0);
+      const days = new Set(rows.map((row) => new Date(row.at).toDateString()));
+      const cursor = new Date(today);
+      if (!days.has(cursor.toDateString())) cursor.setDate(cursor.getDate() - 1);
+      let streakDays = 0;
+      while (days.has(cursor.toDateString())) {
+        streakDays++;
+        cursor.setDate(cursor.getDate() - 1);
+      }
+      return {
+        wordsWeek,
+        wordsToday: recent.reduce((n, row) => n + (row.at >= today.getTime() ? row.words : 0), 0),
+        timeSavedMin: Math.floor(Math.max(0, wordsWeek / 40 - speakingMs / 60_000)),
+        streakDays,
+        avgLatencyMs: Math.floor(rows.reduce((n, row) => n + row.latencyMs, 0) / (rows.length || 1)),
+        correctionsFixed: rows.reduce((n, row) => n + row.fixes.length, 0),
+        acceptanceRate: wordsWeek ? Math.max(0, 1 - fixes / wordsWeek) : 0,
+      };
+    }
     return invoke<Stats>("get_stats");
   },
 
@@ -308,7 +363,10 @@ export const bridge = {
   },
 
   async completeOnboarding(): Promise<void> {
-    if (!isTauri) return;
+    if (!isTauri) {
+      window.location.replace("./#/home");
+      return;
+    }
     return invoke("complete_onboarding");
   },
 
@@ -444,7 +502,8 @@ export const bridge = {
   /* ---- app overrides ---- */
   async knownApps(): Promise<import("./types").KnownApp[]> {
     if (!isTauri) {
-      return [
+      if (db.appsCleared) return [];
+      const apps: import("./types").KnownApp[] = [
         {
           exe: "slack",
           profile: "chat",
@@ -476,18 +535,27 @@ export const bridge = {
           overridden: false,
         },
       ];
+      return apps.map((app) => ({
+        ...app,
+        profile: db.overrides.get(app.exe) ?? app.profile,
+        overridden: db.overrides.has(app.exe),
+      }));
     }
     return invoke("known_apps");
   },
 
   async setAppOverride(exe: string, profile: ProfileId | null): Promise<void> {
-    if (!isTauri) return;
+    if (!isTauri) {
+      if (profile) db.overrides.set(exe, profile);
+      else db.overrides.delete(exe);
+      return;
+    }
     return invoke("set_app_override", { exe, profile });
   },
 
   /** Drop every per-app override so detection applies again. */
   async clearAppOverrides(): Promise<void> {
-    if (!isTauri) return;
+    if (!isTauri) return db.overrides.clear();
     return invoke("clear_app_overrides");
   },
 
@@ -510,22 +578,28 @@ function previewInBrowser(
   const profile = db.profiles.find((p) => p.id === profileId) ?? db.profiles[db.profiles.length - 1];
   const fixes: import("./types").Fix[] = [];
 
-  // Snippets expand first, longest trigger first, case-insensitively.
-  let expanded = raw;
-  const snippets = [...db.snippets].sort(
-    (a, b) => b.trigger.length - a.trigger.length
-  );
-  for (const s of snippets) {
-    const re = new RegExp(s.trigger.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
-    if (re.test(expanded)) {
-      expanded = expanded.replace(re, s.expansion);
-      fixes.push({
-        kind: "dictionary",
-        label: "1 snippet",
-        detail: `“${s.trigger}” expanded`,
-      });
-    }
-  }
+  // Match the original text only. Expansions can themselves contain triggers.
+  const snippets = db.snippets
+    .filter((s) => s.trigger.trim() && s.expansion)
+    .sort((a, b) => b.trigger.length - a.trigger.length);
+  const word = String.raw`[\p{L}\p{N}_]`;
+  const patterns = snippets.map(({ trigger }) => {
+    const phrase = trigger.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const before = /^[\p{L}\p{N}_]/u.test(trigger.trim()) ? `(?<!${word})` : "";
+    const after = /[\p{L}\p{N}_]$/u.test(trigger.trim()) ? `(?!${word})` : "";
+    return `(${before}${phrase}${after})`;
+  });
+  const expanded = patterns.length
+    ? raw.replace(new RegExp(patterns.join("|"), "giu"), (_, ...groups) => {
+        const s = snippets[groups.findIndex((match) => match !== undefined)];
+        fixes.push({
+          kind: "dictionary",
+          label: "1 snippet",
+          detail: `“${s.trigger}” expanded`,
+        });
+        return s.expansion;
+      })
+    : raw;
 
   let out = expanded;
   if (profile?.fillers) {
